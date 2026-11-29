@@ -22,6 +22,8 @@ The schemas are constants in the notebooks, and the dev sample is the bundle var
 
 **What sharing means.** A dev run is a real run: it writes to the real tables. Pushing a branch only deploys, and nothing runs until someone runs a job. So do not run the same job in dev and in prod at the same time: they would parse the same parts twice, and parsing is billed.
 
+**Stage 1, ingestion:** steps 1 to 3. **Stage 2, indexing:** steps 4 and 5, then the vector index (built by the job `retrieval`, see [retrieval/agents.md](retrieval/agents.md)).
+
 ## 1. Download
 
 Downloads all FinanceBench PDFs into the volume `/Volumes/workspace/finance_bench_bronze/docs/pdfs/`. Files already in the volume are skipped.
@@ -31,6 +33,8 @@ Details: [doc/download/download.md](download/download.md)
 ## 2. Bronze: raw PDFs
 
 Loads the PDFs, as is, into the Delta table `bronze_pdfs` (`path`, `modificationTime`, `length`, `content`) with Auto Loader. A checkpoint means each run loads only new files. The first run loaded all 368 PDFs. Then every PDF with more than 50 pages is cut into parts of at most 50 pages and stored in `bronze_pdf_parts`, so a part that fails to parse later can be retried alone.
+
+**The current data:** 54 PDFs are cut into parts; the other 314 are one part each, some with more than 50 pages (up to 493). They were stored whole by an earlier version of `bronze_split`, and since only PDFs without parts are cut, they were never cut again. They still parse: pages the parser loses to its rate limit are parsed again on the next run. To cut them too, delete their rows from `bronze_pdf_parts` and `silver_parsed` and rerun; their parsing is then paid again.
 
 Details: [doc/medallion/bronze/bronze.md](medallion/bronze/bronze.md)
 

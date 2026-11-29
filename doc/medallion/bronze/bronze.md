@@ -44,7 +44,9 @@ Silver reads this table, never the whole PDFs. The task `bronze_split` ([src/bro
 
 **Why parts.** The parser throttles (`Request rate limit exceeded`) on long PDFs and a failed page throws away the whole parse. A 155-page filing lost 27 pages whole and came back complete in four parts. A part that fails is retried alone, at most 50 pages, and the 500-page limit of the parser no longer matters.
 
-Only PDFs without parts are cut, so a rerun does nothing. The cutting is a Spark job with one PDF per task, so the PDFs are cut in parallel on the executors and their bytes never pass through the driver. A PDF that cannot be read fails the task.
+Only PDFs without parts are cut, so a rerun does nothing.
+
+**The current data:** 54 PDFs are cut into parts; the other 314 are one part each, some with more than 50 pages (up to 493). They were stored whole by an earlier version of `bronze_split`, and since only PDFs without parts are cut, they were never cut again. They still parse: pages the parser loses to its rate limit are parsed again on the next run. To cut them too, delete their rows from `bronze_pdf_parts` and `silver_parsed` and rerun; their parsing is then paid again. The cutting is a Spark job with one PDF per task, so the PDFs are cut in parallel on the executors and their bytes never pass through the driver. A PDF that cannot be read fails the task.
 
 ## Running it
 

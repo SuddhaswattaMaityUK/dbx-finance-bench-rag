@@ -52,8 +52,8 @@ Every agent gets the same FinanceBench questions. No LLM judge: the scores are p
 | --- | --- | --- |
 | 1. Ingestion | `ingest_financebench` | Run in prod: 368 filings, 53,901 pages, 366 parsed |
 | 2. Indexing | `ingest_financebench` (chunk, embed), `retrieval` (vector index) | Run: 194,638 children embedded and indexed |
-| 3. Retrieval and generation | `retrieval` | Deploying in dev |
-| 4. Evaluation | `retrieval` | Written; first run in dev |
+| 3. Retrieval and generation | `retrieval` | 4 agents deployed in dev |
+| 4. Evaluation | `retrieval` | First scoring run in dev: results above when it finishes |
 
 The vector index is built by the `retrieval` job, not the ingestion one, so its endpoint (billed by the hour) is started and stopped in the same run.
 
