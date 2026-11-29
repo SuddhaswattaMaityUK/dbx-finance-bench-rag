@@ -1,17 +1,22 @@
-flowchart LR
-    IN(["question<br/>+ doc_name"]) --> EMB["embed the question<br/>gte-large-en"]
-    EMB --> CH["search the children<br/>ANN or HYBRID"]
-    CH --> RR1{"stage 1<br/>Databricks Reranker?"}
-    RR1 -->|"yes: top 50 → 10"| PC
-    RR1 -->|no| PC["MultiVectorRetriever<br/>children → parents"]
-    PC --> RR2{"stage 2<br/>LLMListwiseRerank?"}
-    RR2 -->|"yes: keep the best 4"| LLM
-    RR2 -->|no| LLM["answer from the parents<br/>Llama 3.3 70B, cites [n]"]
-    LLM --> OUT(["answer<br/>+ sources: documents, pages"])
+flowchart TB
+    S([Question]) --> P1[Embed the question] --> P2[Search the children]
+    P2 --> C1{Rerank the children?}
+    C1 -->|yes| P3[Databricks Reranker] --> P4
+    C1 -->|no| P4[Get their parents]
+    P4 --> C2{Rerank the parents?}
+    C2 -->|yes| P5[LLM list reranker] --> P6
+    C2 -->|no| P6[LLM writes the answer]
+    P6 --> O[/Answer + sources/] --> E([End])
+    D1[(children_index)] -.-> P2
+    D2[(gold_parents)] -.-> P4
 
-    classDef io fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
-    classDef step fill:#dcfce7,stroke:#15803d,color:#052e16
-    classDef paid fill:#ffedd5,stroke:#c2410c,color:#431407
-    class IN,OUT io
-    class EMB,CH,PC step
-    class RR1,RR2,LLM paid
+    classDef startend fill:#e5e7eb,stroke:#374151,color:#111827
+    classDef process fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
+    classDef decision fill:#ffedd5,stroke:#c2410c,color:#431407
+    classDef data fill:#fef3c7,stroke:#b45309,color:#451a03
+    classDef io fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
+    class S,E startend
+    class P1,P2,P3,P4,P5,P6 process
+    class C1,C2 decision
+    class D1,D2 data
+    class O io

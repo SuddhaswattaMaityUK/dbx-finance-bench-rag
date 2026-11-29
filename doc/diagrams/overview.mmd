@@ -1,37 +1,20 @@
 flowchart TB
-    subgraph DE["1 Data engineering: job ingest_financebench"]
-        A[FinanceBench PDFs] -->|download| V[("UC volume pdfs/")]
-        V -->|Auto Loader| B[("bronze_pdfs<br/>raw bytes")]
-        B -->|"split into parts of 50 pages"| T[("bronze_pdf_parts")]
-        T -->|"ai_parse_document<br/>MERGE, self-repairing"| S[("silver_parsed<br/>parsed elements")]
-        S -->|"change data feed<br/>sections, splitters"| G[("gold_parents<br/>gold_children")]
-        G -->|"ai_query, once<br/>gte-large-en"| E[("gold_embeddings<br/>a vector per child")]
-    end
-    subgraph ML["2 ML: job retrieval"]
-        Q[("financebench_questions")]
-        IX[("children_index<br/>Vector Search")]
-        AG(["4 agents<br/>LangChain parent-child retrieval"])
-        SC{{"scoring<br/>no LLM judge"}}
-        R[("agent_scores<br/>agent_question_scores")]
-        Q -->|"the same questions"| AG
-        IX --> AG
-        AG -->|"answers + sources"| SC
-        SC --> R
-    end
-    MF["3 MLflow<br/>models, endpoints,<br/>runs, traces"]
+    S([FinanceBench PDFs]) --> P1[Load and split the PDFs] --> D1[(Bronze)]
+    D1 --> P2[Parse with the AI parser] --> D2[(Silver)]
+    D2 --> P3[Cut into parents and children] --> P4[Embed the children once] --> D3[(Gold)]
+    D3 --> P5[Index the children] --> P6[Deploy 4 agents]
+    Q[/FinanceBench questions/] --> P7
+    P6 --> P7[Score every agent] --> C{Worth its cost?}
+    C -->|yes| E1([Keep the agent])
+    C -->|no| E2([Use a cheaper agent])
 
-    E -->|"sync, triggered"| IX
-    G -->|parents| AG
-    AG -.-> MF
-    SC -.-> MF
-
-    classDef de fill:#fef3c7,stroke:#b45309,color:#451a03
-    classDef ml fill:#dcfce7,stroke:#15803d,color:#052e16
-    classDef agent fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
-    classDef score fill:#ffe4e6,stroke:#be123c,color:#4c0519
-    classDef mlflow fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
-    class A,V,B,T,S,G,E de
-    class IX,Q,R ml
-    class AG agent
-    class SC score
-    class MF mlflow
+    classDef startend fill:#e5e7eb,stroke:#374151,color:#111827
+    classDef process fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
+    classDef decision fill:#ffedd5,stroke:#c2410c,color:#431407
+    classDef data fill:#fef3c7,stroke:#b45309,color:#451a03
+    classDef io fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
+    class S,E1,E2 startend
+    class P1,P2,P3,P4,P5,P6,P7 process
+    class C decision
+    class D1,D2,D3 data
+    class Q io

@@ -9,6 +9,8 @@ It writes only to the ML schema, `workspace.finance_bench_ml`, and reads gold.
 
 ## The whole flow
 
+**Reading the flowcharts:** rounded ends = start or end, rectangle = a step, diamond = a decision (yes / no), cylinder = stored data, parallelogram = input or output.
+
 ![The ML stage: gold, the ML schema, Model Serving and MLflow](../../doc/images/ml_flow.png)
 
 <sub>Source: [doc/diagrams/ml_flow.mmd](../../doc/diagrams/ml_flow.mmd), rendered by [doc/diagrams/render.sh](../../doc/diagrams/render.sh).</sub>
@@ -30,7 +32,7 @@ LangChain pipeline:
 
 <sub>Source: [doc/diagrams/agent.mmd](../../doc/diagrams/agent.mmd), rendered by [doc/diagrams/render.sh](../../doc/diagrams/render.sh).</sub>
 
-Orange steps are the ones that cost per question beyond the search itself.
+The reranking steps and the answer are the ones that cost per question beyond the search itself.
 
 - **Children** are found by `ChildIndex`, a LangChain `VectorStore` on the Vector Search index. A hybrid search adds a
   keyword match to the vector match, which helps with company names and line items.

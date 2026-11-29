@@ -1,37 +1,14 @@
-flowchart LR
-    subgraph GOLD["Gold: read only"]
-        direction TB
-        GE[("gold_embeddings<br/>a vector per child")]
-        GP[("gold_parents<br/>sections and tables")]
-    end
-    subgraph ML["ML schema: finance_bench_ml"]
-        direction TB
-        Q[("financebench_questions<br/>150 questions")]
-        IX[("children_index<br/>Vector Search, triggered")]
-        UC[["4 Unity Catalog models<br/>financebench_rag_*"]]
-        S[("agent_scores<br/>agent_question_scores")]
-    end
-    AG(["4 agents in Model Serving<br/>a_ann · b_hybrid<br/>c_rerank_children · d_rerank_both"])
-    SC{{"scoring.py<br/>no LLM judge"}}
-    MF["MLflow: /Shared/financebench_agents<br/>runs and traces"]
+flowchart TB
+    S([Run the job retrieval]) --> P1[Load the questions] --> D1[(financebench_questions)]
+    D1 --> P2[Start the Vector Search endpoint<br/>and sync the index] --> D2[(children_index)]
+    D2 --> P3[Deploy one agent per method] --> P4[Score every agent] --> D3[(agent_scores<br/>agent_question_scores)]
+    D3 --> P5[Stop the endpoint] --> E([Done: scores in Delta and MLflow])
 
-    GE -->|"1 vector_index: sync"| IX
-    UC -->|"2 deploy_agents: agents.deploy"| AG
-    AG -->|"search children"| IX
-    AG -->|"read parents"| GP
-    Q -->|"3 score_agents: the same questions"| AG
-    AG -->|"answers + sources"| SC
-    SC -->|"scores"| S
-    SC -.->|"runs"| MF
-    AG -.->|"traces"| MF
-
-    classDef gold fill:#fef3c7,stroke:#b45309,color:#451a03
-    classDef ml fill:#dcfce7,stroke:#15803d,color:#052e16
-    classDef serve fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
-    classDef mlflow fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
-    classDef score fill:#ffe4e6,stroke:#be123c,color:#4c0519
-    class GE,GP gold
-    class Q,IX,UC,S ml
-    class AG serve
-    class MF mlflow
-    class SC score
+    classDef startend fill:#e5e7eb,stroke:#374151,color:#111827
+    classDef process fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
+    classDef decision fill:#ffedd5,stroke:#c2410c,color:#431407
+    classDef data fill:#fef3c7,stroke:#b45309,color:#451a03
+    classDef io fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
+    class S,E startend
+    class P1,P2,P3,P4,P5 process
+    class D1,D2,D3 data

@@ -1,16 +1,18 @@
-flowchart LR
-    Q[("financebench_questions<br/>for filings in gold")] --> D["evaluation rows<br/>inputs + expectations"]
-    D --> EV["mlflow.genai.evaluate<br/>per agent endpoint"]
-    EV --> R["response<br/>answer + sources"]
-    R --> RS["retrieval scores<br/>doc_hit, page_hit, mrr, evidence_recall"]
-    R --> AS["answer scores<br/>number_match, answered"]
-    RS & AS --> T1[("agent_scores<br/>a row per agent and run")]
-    RS & AS --> T2[("agent_question_scores<br/>a row per question")]
-    EV -.-> MF["MLflow run + traces"]
+flowchart TB
+    S([Start scoring]) --> I[/FinanceBench questions/] --> P1[Send each question to each agent]
+    P1 --> O[/Answer + sources/] --> P2[Score retrieval: evidence page found?]
+    P2 --> P3[Score the answer: right number?] --> D1[(agent_scores<br/>agent_question_scores)]
+    D1 --> C{Better than a cheaper agent?}
+    C -->|yes| E1([Keep it])
+    C -->|no| E2([Use the cheaper agent])
 
-    classDef ml fill:#dcfce7,stroke:#15803d,color:#052e16
-    classDef score fill:#ffe4e6,stroke:#be123c,color:#4c0519
-    classDef mlflow fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
-    class Q,D,T1,T2 ml
-    class EV,R,RS,AS score
-    class MF mlflow
+    classDef startend fill:#e5e7eb,stroke:#374151,color:#111827
+    classDef process fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
+    classDef decision fill:#ffedd5,stroke:#c2410c,color:#431407
+    classDef data fill:#fef3c7,stroke:#b45309,color:#451a03
+    classDef io fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
+    class S,E1,E2 startend
+    class P1,P2,P3 process
+    class C decision
+    class D1 data
+    class I,O io

@@ -11,6 +11,8 @@ Everything is a Databricks Asset Bundle. Pushing a branch deploys it to `dev`, a
 
 ## At a glance
 
+**Reading the flowcharts:** rounded ends = start or end, rectangle = a step, diamond = a decision (yes / no), cylinder = stored data, parallelogram = input or output.
+
 ![The project: data engineering, then the ML stage, tracked in MLflow](doc/images/overview.png)
 
 <sub>Source: [doc/diagrams/overview.mmd](doc/diagrams/overview.mmd), rendered by [doc/diagrams/render.sh](doc/diagrams/render.sh).</sub>
