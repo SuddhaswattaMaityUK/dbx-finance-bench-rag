@@ -55,13 +55,13 @@ Every agent gets the same FinanceBench questions. No LLM judge: the scores are p
 | 3. Retrieval and generation | `retrieval` | 4 agents deployed in dev |
 | 4. Evaluation | `retrieval` | First scoring run in dev: results above when it finishes |
 
-The vector index is built by the `retrieval` job, not the ingestion one, so its endpoint (billed by the hour) is started and stopped in the same run.
+The vector index is built by the `retrieval` job, not the ingestion one, so its endpoint (billed by the hour) is created and deleted in the same run.
 
 ## Run it
 
 ```bash
 databricks bundle run ingest_financebench -t dev   # ingestion and indexing: parse, chunk, embed
-databricks bundle run retrieval -t dev             # vector index, the agents, their scores, stop the endpoint
+databricks bundle run retrieval -t dev             # vector index, the agents, their scores, delete the endpoint
 python -m pytest                                   # unit tests
 ```
 

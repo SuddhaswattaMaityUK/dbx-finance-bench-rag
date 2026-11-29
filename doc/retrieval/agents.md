@@ -78,7 +78,7 @@ FROM workspace.finance_bench_ml.agent_scores ORDER BY scored_at DESC, number_mat
 | --- | --- |
 | Embed once | vectors reused by the index; no embedding to rebuild it |
 | Triggered index | no sync pipeline between runs |
-| Teardown | the Vector Search endpoint stops after every run |
+| Teardown | the Vector Search endpoint and index are deleted after every run, and rebuilt from the stored vectors on the next |
 | Scale to zero | idle agents cost nothing |
 | No LLM judge | no judge call per question |
 | `MAX_QUESTIONS = 20` | a small run before a full one |

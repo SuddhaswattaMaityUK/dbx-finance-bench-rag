@@ -27,7 +27,7 @@ resources:
           notebook_task:
             notebook_path: ../src/retrieval/score_agents.ipynb
 
-        # Stop the Vector Search endpoint whether the earlier tasks succeeded or failed
+        # Delete the Vector Search endpoint whether the earlier tasks succeeded or failed (it is billed by the hour)
         - task_key: teardown
           depends_on:
             - task_key: score_agents
