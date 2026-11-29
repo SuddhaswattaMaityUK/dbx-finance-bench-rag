@@ -23,7 +23,7 @@ flowchart LR
 | Bronze | `bronze_pdfs`, `bronze_split` | Tables `bronze_pdfs` (raw PDF bytes) and `bronze_pdf_parts` (the PDFs cut into parts of up to 50 pages) | Done |
 | Silver | `silver_parse` | Table `silver_parsed`: the parser's elements (headings, text, tables as HTML, each with its page) for every part, repaired on a rerun when the parser's rate limit lost pages | Run in prod: 368 documents, 637 parts |
 | Gold | `gold_chunk`, `gold_embed` | Tables `gold_parents` (one per section), `gold_children` (pieces of about 2,000 characters, and tables, cut into groups of rows when large) and `gold_embeddings` (each child with its vector) | Run in prod: 366 documents (2 could not be parsed), 193,635 children, all embedded |
-| Retrieval | | Search over the chunks, and a score on FinanceBench's questions | Not started |
+| Retrieval | `questions`, `vector_index`, `deploy_agents`, `score_agents`, `teardown` (job `retrieval`) | In the ML schema: FinanceBench's questions, the Vector Search index `children_index`, one deployed agent per retrieval method, and their scores (`agent_scores`, `agent_question_scores`) | Written, first run in dev |
 
 The tasks run in this order in the job `ingest_financebench`: `download`, `bronze_pdfs`, `bronze_split`, `silver_parse`, `gold_chunk`, `gold_embed`.
 
@@ -35,13 +35,16 @@ Every task is **safe to rerun**: each one remembers what it has already done and
 databricks.yml              bundle: variables and the dev and prod targets
 resources/
   ingest_job.yml            job ingest_financebench: download, bronze_pdfs, bronze_split, silver_parse, gold_chunk, gold_embed
+  retrieval_job.yml         job retrieval: questions, vector_index, deploy_agents, score_agents, teardown
 src/
   bronze/                   BRONZE: download.py, bronze_pdfs.ipynb, split_pdfs.ipynb
                             splitting.py (cut a PDF into parts)
   silver/                   SILVER: parse_pdfs.ipynb (the AI parser on every part, one notebook)
   gold/                     GOLD: chunk.ipynb (parent-child chunks with LangChain)
                             embed.ipynb (a vector per child, with ai_query)
-tests/                      test_splitting.py (pytest, no Databricks needed)
+  retrieval/                ML: questions.ipynb, vector_index.ipynb, deploy_agents.ipynb, score_agents.ipynb, teardown.ipynb
+                            agent.py (the agent, logged to MLflow as code), scoring.py (the scores, plain Python)
+tests/                      test_splitting.py, test_scoring.py (pytest, no Databricks needed)
 doc/                        setup, one page per step
 .github/workflows/          deploy-dev, deploy-prod, test
 ```
@@ -55,6 +58,7 @@ Dev and prod use the **same** schemas, so there is one set of tables instead of 
 | Bronze schema | `workspace.finance_bench_bronze` | `workspace.finance_bench_bronze` |
 | Silver schema | `workspace.finance_bench_silver` | `workspace.finance_bench_silver` |
 | Gold schema | `workspace.finance_bench_gold` | `workspace.finance_bench_gold` |
+| ML schema | `workspace.finance_bench_ml` | `workspace.finance_bench_ml` |
 | PDFs | 28 earnings releases (`pdf_match`, `pdf_limit`) | all 368 |
 
 The schemas are constants in the notebooks, and the dev sample is the bundle variables `pdf_match` and `pdf_limit` in [databricks.yml](databricks.yml). Job names and notebooks are still separate per target (dev jobs are prefixed with `[dev <user>]`).
@@ -84,6 +88,16 @@ Cuts the parsed elements into **parents** and **children**. A parent is a sectio
 ## 5. Gold: embeddings
 
 Gives every child a vector with `ai_query` on `databricks-gte-large-en` (1,024 numbers) and saves it in `gold_embeddings`: the child's columns and its `embedding`. A table child is embedded without its HTML tags, and the text sent to the model is cut at `MAX_EMBED_CHARS` (16,000) characters; the stored `text` is the child as it is. The vectors are not kept in `gold_children`, because `gold_chunk` replaces a document's children whenever a new part arrives: in their own table, a child is embedded once and again only when its text changes. A run first deletes the vectors whose child is gone or changed (a `MERGE` on `child_id` and `text`), then embeds the children with no vector, 20 documents (`DOCS_PER_BATCH`) per save point. Change data feed is on, so a Vector Search Delta Sync index with self-managed embeddings can sync from it. The notebook is [src/gold/embed.ipynb](src/gold/embed.ipynb).
+
+## 6. Retrieval: the agents and their scores
+
+A separate job, `retrieval`, run by hand. It writes to its own schema, `finance_bench_ml`, and only reads gold.
+
+1. **`questions`** loads FinanceBench's 150 questions into `financebench_questions`.
+2. **`vector_index`** starts (or creates) the Vector Search endpoint `financebench_vs` and syncs (or creates) the index `children_index`: a Delta Sync index on `gold_embeddings` that uses the stored vectors, triggered, so it changes only when this task runs.
+3. **`deploy_agents`** deploys one agent per retrieval method, all from [src/retrieval/agent.py](src/retrieval/agent.py) with different settings: `a_ann` (vector search), `b_hybrid` (vectors plus keywords), `c_rerank_children` (plus the Databricks Reranker on the children), `d_rerank_both` (plus an LLM reranking the parents). An agent searches the children and, with LangChain's `MultiVectorRetriever`, answers from their parents in `gold_parents`, with `databricks-meta-llama-3-3-70b-instruct`. Each is a Unity Catalog model with its own serving endpoint (scaled to zero when idle) and Review App.
+4. **`score_agents`** sends the same questions to every agent's endpoint and scores the responses with [src/retrieval/scoring.py](src/retrieval/scoring.py), no LLM judge: whether the sources cover FinanceBench's evidence pages (`page_hit`, `mrr`, ...) and whether the answer states FinanceBench's number (`number_match`). The scores go to MLflow (`/Shared/financebench_agents`) and to `agent_scores` and `agent_question_scores`.
+5. **`teardown`** stops the Vector Search endpoint, which is billed per hour while it exists. It runs even if an earlier task fails.
 
 ## Run it
 

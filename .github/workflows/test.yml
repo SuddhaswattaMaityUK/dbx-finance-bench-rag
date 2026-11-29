@@ -1,6 +1,6 @@
 name: Tests
 
-# Unit tests (plain Python, no Databricks needed): cutting a PDF into parts.
+# Unit tests (plain Python, no Databricks needed): cutting a PDF into parts, and the FinanceBench scores.
 on:
   push:
   pull_request:
