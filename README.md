@@ -1,10 +1,10 @@
 # FinanceBench RAG Agent
 
-From 368 SEC filings to deployed, scored RAG agents on Databricks: data engineering, ML agents, MLflow tracking, on a small budget.
+From 368 SEC filings to deployed, scored RAG agents on Databricks: indexing, ML agents, MLflow tracking, on a small budget.
 
 ## Results
 
-![The data pipeline in numbers](doc/images/results_pipeline.png)
+![Indexing in numbers](doc/images/results_pipeline.png)
 
 Agent scores and cost against quality: added after the first scoring run ([doc/results/charts.py](doc/results/charts.py) draws them from the scoring tables).
 
@@ -14,11 +14,11 @@ Agent scores and cost against quality: added after the first scoring run ([doc/r
 
 ![The project, end to end](doc/images/overview.png)
 
-## 1. Data pipeline
+## 1. Indexing
 
 Job `ingest_financebench`. Safe to rerun: it repairs what broke and only pays for what changed.
 
-![The data pipeline](doc/images/pipeline.png)
+![Indexing: from PDFs to embedded chunks](doc/images/pipeline.png)
 
 ## 2. Agents
 
@@ -44,13 +44,13 @@ Every agent gets the same FinanceBench questions. No LLM judge: the scores are p
 
 | Stage | Status |
 | --- | --- |
-| Data pipeline | Run in prod: 368 filings, 366 parsed, 194,638 children embedded |
+| Indexing | Run in prod: 368 filings, 366 parsed, 194,638 children embedded |
 | Agents and scoring | Written; first run in dev |
 
 ## Run it
 
 ```bash
-databricks bundle run ingest_financebench -t dev   # the data pipeline
+databricks bundle run ingest_financebench -t dev   # indexing: parse, chunk, embed
 databricks bundle run retrieval -t dev             # index, deploy the agents, score them, stop the endpoint
 python -m pytest                                   # unit tests
 ```
@@ -62,7 +62,7 @@ Pushing a branch deploys to `dev`; merging to `master` deploys to `prod` ([doc/s
 | | |
 | --- | --- |
 | [doc/retrieval/agents.md](doc/retrieval/agents.md) | The agents, MLflow, scoring and budget |
-| [doc/pipeline.md](doc/pipeline.md) | The data pipeline: schemas, steps, settings, rebuilds |
+| [doc/pipeline.md](doc/pipeline.md) | Indexing: schemas, steps, settings, rebuilds |
 | [doc/setup.md](doc/setup.md) | Install, deploy, CI/CD, grants |
 | [doc/code_standard.md](doc/code_standard.md) | How the code is written |
 | [doc/diagrams/](doc/diagrams/) | The diagrams' sources; `render.sh` makes the PNGs |

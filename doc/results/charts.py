@@ -4,7 +4,7 @@ Run after a scoring run, with Databricks credentials (DATABRICKS_HOST and a toke
     pip install databricks-sdk matplotlib
     python doc/results/charts.py
 Then commit the PNGs. The charts:
-    results_pipeline.png  the data pipeline in numbers
+    results_pipeline.png  indexing in numbers
     results_scores.png    each agent's scores, latest filtered run (one panel per score)
     results_cost.png      each agent's answer score against its median response time
 """
@@ -54,7 +54,7 @@ def pipeline_numbers():
         ax.axis("off")
         ax.text(0.5, 0.62, f"{int(value):,}", ha="center", va="center", fontsize=28, fontweight="bold", color=TEXT)
         ax.text(0.5, 0.2, label, ha="center", va="center", fontsize=12, color=TEXT_2)
-    fig.suptitle("The data pipeline in numbers", x=0.01, ha="left", fontsize=14, fontweight="bold")
+    fig.suptitle("Indexing in numbers", x=0.01, ha="left", fontsize=14, fontweight="bold")
     fig.savefig(OUT / "results_pipeline.png", dpi=200, bbox_inches="tight", facecolor="white")
 
 
