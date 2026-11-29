@@ -1,0 +1,46 @@
+"""Tests for src/retrieval/scoring.py: the FinanceBench scores, no Databricks needed."""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "retrieval"))
+
+from scoring import answered, doc_hit, evidence_recall, mrr, number_match, page_hit  # noqa: E402
+
+SOURCES = [  # what an agent returns, best first
+    {"parent_id": "3M_2019_10K#121", "doc_name": "3M_2019_10K", "page_start": 58, "page_end": 58},
+    {"parent_id": "3M_2018_10K#118", "doc_name": "3M_2018_10K", "page_start": 60, "page_end": 60},
+    {"parent_id": "3M_2018_10K#117", "doc_name": "3M_2018_10K", "page_start": 59, "page_end": 61},
+]
+
+
+def test_retrieval_scores():
+    assert doc_hit(SOURCES, "3M_2018_10K") == 1.0
+    assert doc_hit(SOURCES, "BOEING_2022_10K") == 0.0
+    assert page_hit(SOURCES, "3M_2018_10K", [60]) == 1.0
+    assert page_hit(SOURCES, "3M_2018_10K", [58]) == 0.0  # page 58, but of the 2019 filing
+    assert mrr(SOURCES, "3M_2018_10K", [60]) == 0.5  # the second source is the first to hold it
+    assert mrr(SOURCES, "3M_2018_10K", [99]) == 0.0
+    assert evidence_recall(SOURCES, "3M_2018_10K", [60, 61, 70]) == pytest.approx(2 / 3)
+
+
+@pytest.mark.parametrize("answer, expected, score", [
+    ("3M's purchases of PP&E were $1,577 million in 2018 [1].", "$1577.00", 1.0),
+    ("Capital expenditure was $1.577 billion [1].", "$1577.00", 1.0),  # other units
+    ("It was $1,373 million in 2017 [1].", "$1577.00", 0.0),  # the wrong year's number
+    ("The quick ratio was 0.66 [2].", "0.66", 1.0),
+    ("The operating margin was 24.3% in FY2022 [1].", "24.26%", 1.0),  # rounded
+    ("Net loss was $(5,053) million [1].", "-$5053 million", 1.0),  # negative in parentheses
+    ("Dividends grew 4% [3].", "0.04", 1.0),  # a percentage against a fraction
+    ("The sources do not contain the answer [1].", "$1577.00", 0.0),  # [1] is a citation, not a number
+    ("Yes, it is capital intensive [1].", "Yes. The company is capital intensive.", None),  # not scored
+])
+def test_number_match(answer, expected, score):
+    assert number_match(answer, expected) == score
+
+
+def test_answered():
+    assert answered("Capital expenditure was $1,577 million [1].") == 1.0
+    assert answered("The sources do not contain the answer.") == 0.0
