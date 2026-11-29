@@ -37,7 +37,7 @@ config = ModelConfig(development_config={  # for running this file by hand; depl
     "index_name": "workspace.finance_bench_gold.gold_embeddings_index",
     "parents_table": "workspace.finance_bench_gold.gold_parents",
     "embedding_endpoint": "databricks-gte-large-en",
-    "llm_endpoint": "databricks-claude-opus-5-5",
+    "llm_endpoint": "databricks-meta-llama-3-3-70b-instruct",  # a Databricks-hosted model, with tool calling
     "warehouse_id": "e0a76349473c22b9",
 })
 C = config.get
