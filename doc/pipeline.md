@@ -1,8 +1,10 @@
-# Indexing: reference
+# Ingestion and indexing: reference
 
 The details behind the pictures in the [README](../README.md): the schemas, each step of the job `ingest_financebench`, its settings and how to rebuild a layer.
 
-![Indexing: from PDFs to embedded chunks](images/pipeline.png)
+![Ingestion](images/ingestion.png)
+
+![Indexing](images/indexing.png)
 
 ## Environments: dev and prod share the schemas
 

@@ -4,11 +4,7 @@ flowchart TB
     D2 --> P4[Parse with ai_parse_document] --> C1{Pages lost to the<br/>rate limit?}
     C1 -->|yes: parse again on the next run| P4
     C1 -->|no| D3[(silver_parsed)]
-    D3 --> P5[Cut into parents and children] --> D4[(gold_parents<br/>gold_children)]
-    D4 --> C2{Child new or changed?}
-    C2 -->|yes| P6[Embed it] --> D5[(gold_embeddings)]
-    C2 -->|no: keep its vector| D5
-    D5 --> E([Ready for the ML stage])
+    D3 --> E([Ready for indexing])
 
     classDef startend fill:#e5e7eb,stroke:#374151,color:#111827
     classDef process fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
@@ -16,6 +12,6 @@ flowchart TB
     classDef data fill:#fef3c7,stroke:#b45309,color:#451a03
     classDef io fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
     class S,E startend
-    class P1,P2,P3,P4,P5,P6 process
-    class C1,C2 decision
-    class D1,D2,D3,D4,D5 data
+    class P1,P2,P3,P4 process
+    class C1 decision
+    class D1,D2,D3 data

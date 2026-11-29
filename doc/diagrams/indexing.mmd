@@ -1,0 +1,17 @@
+flowchart TB
+    S([silver_parsed]) --> P1[Cut into parents and children] --> D1[(gold_parents<br/>gold_children)]
+    D1 --> C1{Child new or changed?}
+    C1 -->|yes| P2[Embed it] --> D2[(gold_embeddings)]
+    C1 -->|no: keep its vector| D2
+    D2 --> P3[Sync the Vector Search index] --> D3[(children_index)]
+    D3 --> E([Ready for the agents])
+
+    classDef startend fill:#e5e7eb,stroke:#374151,color:#111827
+    classDef process fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
+    classDef decision fill:#ffedd5,stroke:#c2410c,color:#431407
+    classDef data fill:#fef3c7,stroke:#b45309,color:#451a03
+    classDef io fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
+    class S,E startend
+    class P1,P2,P3 process
+    class C1 decision
+    class D1,D2,D3 data

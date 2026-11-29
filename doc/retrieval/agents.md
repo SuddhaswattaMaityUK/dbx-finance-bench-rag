@@ -1,6 +1,6 @@
-# FinanceBench RAG Agent: agents, MLflow and scoring
+# FinanceBench RAG Agent: retrieval, generation and evaluation
 
-The ML stage, after gold. Job `retrieval`, schema `finance_bench_ml`.
+Stages 3 and 4, after indexing. Job `retrieval`, schema `finance_bench_ml`.
 
 <sub>Rounded ends = start or end · rectangle = a step · diamond = a decision · cylinder = stored data · parallelogram = input or output</sub>
 
@@ -41,7 +41,7 @@ Experiment `/Shared/financebench_agents`:
 | runs `score_<name>` | the scores of one scoring run |
 | Traces | one per question: what was retrieved, what the LLM saw and said |
 
-## Scoring
+## Evaluation
 
 ![How the agents are scored](../images/scoring.png)
 
