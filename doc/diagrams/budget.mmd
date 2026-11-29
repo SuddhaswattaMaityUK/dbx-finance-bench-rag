@@ -1,0 +1,12 @@
+flowchart TB
+    S([Scores for agents c and d]) --> C1{d better than c<br/>by more than<br/>its extra LLM call?}
+    C1 -->|yes| E1([Keep d: pay for the list reranker])
+    C1 -->|no| E2([Keep c: save one LLM call per question])
+
+    classDef startend fill:#e5e7eb,stroke:#374151,color:#111827
+    classDef process fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
+    classDef decision fill:#ffedd5,stroke:#c2410c,color:#431407
+    classDef data fill:#fef3c7,stroke:#b45309,color:#451a03
+    classDef io fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
+    class S,E1,E2 startend
+    class C1 decision
