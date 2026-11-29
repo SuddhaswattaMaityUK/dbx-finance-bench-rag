@@ -1,6 +1,11 @@
 # dbx-finance-bench-rag
 
-A RAG pipeline on Databricks over the [FinanceBench](https://github.com/patronus-ai/financebench) filings: 368 SEC filings (10-Ks, 10-Qs, 8-Ks), most of them 100 to 300 pages long. The repository is being **rebuilt from the bottom up**. What exists today is the ingestion (getting the PDFs into Delta tables and cutting them into parts) the silver step, parsing the parts with the AI parser (it repairs itself on a rerun), and the gold steps, parent-child chunks and their embeddings. Retrieval comes next, one layer at a time.
+A full-stack RAG project on Databricks over the [FinanceBench](https://github.com/patronus-ai/financebench) filings: 368 SEC filings (10-Ks, 10-Qs, 8-Ks), most of them 100 to 300 pages long. It goes from the raw PDFs to deployed, scored agents:
+
+1. **Data engineering** (bronze, silver, gold): the PDFs are parsed, cut into parent-child chunks and embedded once.
+2. **ML** (`finance_bench_ml`): a Vector Search index on the chunks, and **agents**, one per retrieval method, built with LangChain and deployed with MLflow and Model Serving.
+3. **Tracking and scoring**: every agent answers the same FinanceBench questions; MLflow keeps the traces, and plain-Python scores say which method finds the evidence and the right number.
+4. **Within a budget**: everything that costs money is paid once, stopped when idle, or used only where the scores show it pays (see [Budget constraints](doc/retrieval/agents.md#budget-constraints)).
 
 Everything is a Databricks Asset Bundle. Pushing a branch deploys it to `dev`, and merging to `master` deploys it to `prod` (see [doc/setup.md](doc/setup.md#4-cicd-with-github-actions)).
 
@@ -8,13 +13,35 @@ Everything is a Databricks Asset Bundle. Pushing a branch deploys it to `dev`, a
 
 ```mermaid
 flowchart LR
-    A[FinanceBench PDFs] -->|download| V[(UC volume<br/>pdfs/)]
-    V -->|Auto Loader| B[(bronze_pdfs<br/>raw bytes)]
-    B -->|"split into parts<br/>of 50 pages"| T[("bronze_pdf_parts")]
-    T -->|"ai_parse_document<br/>MERGE"| S[("silver_parsed<br/>parsed elements")]
-    S -->|"change data feed<br/>sections, splitters"| G[("gold_parents<br/>gold_children")]
-    G -->|"ai_query<br/>gte-large-en"| E[("gold_embeddings<br/>a vector per child")]
-    E -.->|next| R["Vector Search, retrieval"]
+    subgraph DE["Data engineering: job ingest_financebench"]
+        A[FinanceBench PDFs] -->|download| V[("UC volume<br/>pdfs/")]
+        V -->|Auto Loader| B[("bronze_pdfs<br/>raw bytes")]
+        B -->|"split into parts<br/>of 50 pages"| T[("bronze_pdf_parts")]
+        T -->|"ai_parse_document<br/>MERGE, self-repairing"| S[("silver_parsed<br/>parsed elements")]
+        S -->|"change data feed<br/>sections, splitters"| G[("gold_parents<br/>gold_children")]
+        G -->|"ai_query, once<br/>gte-large-en"| E[("gold_embeddings<br/>a vector per child")]
+    end
+    subgraph ML["ML: job retrieval"]
+        E -->|"sync, triggered"| IX[("children_index<br/>Vector Search")]
+        IX --> AG(["4 agents<br/>LangChain parent-child retrieval"])
+        G -->|parents| AG
+        Q[("financebench_questions")] -->|"the same questions"| AG
+        AG -->|"answers + sources"| SC{{"scoring<br/>no LLM judge"}}
+        SC --> R[("agent_scores<br/>agent_question_scores")]
+    end
+    AG -.->|"models, endpoints, traces"| MF["MLflow<br/>Unity Catalog, Model Serving"]
+    SC -.->|runs| MF
+
+    classDef de fill:#fef3c7,stroke:#b45309,color:#451a03
+    classDef ml fill:#dcfce7,stroke:#15803d,color:#052e16
+    classDef agent fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
+    classDef score fill:#ffe4e6,stroke:#be123c,color:#4c0519
+    classDef mlflow fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
+    class A,V,B,T,S,G,E de
+    class IX,Q,R ml
+    class AG agent
+    class SC score
+    class MF mlflow
 ```
 
 | Layer | Task | Output | Status |
@@ -23,7 +50,7 @@ flowchart LR
 | Bronze | `bronze_pdfs`, `bronze_split` | Tables `bronze_pdfs` (raw PDF bytes) and `bronze_pdf_parts` (the PDFs cut into parts of up to 50 pages) | Done |
 | Silver | `silver_parse` | Table `silver_parsed`: the parser's elements (headings, text, tables as HTML, each with its page) for every part, repaired on a rerun when the parser's rate limit lost pages | Run in prod: 368 documents, 637 parts |
 | Gold | `gold_chunk`, `gold_embed` | Tables `gold_parents` (one per section), `gold_children` (pieces of about 2,000 characters, and tables, cut into groups of rows when large) and `gold_embeddings` (each child with its vector) | Run in prod: 366 documents (2 could not be parsed), 193,635 children, all embedded |
-| Retrieval | `questions`, `vector_index`, `deploy_agents`, `score_agents`, `teardown` (job `retrieval`) | In the ML schema: FinanceBench's questions, the Vector Search index `children_index`, one deployed agent per retrieval method, and their scores (`agent_scores`, `agent_question_scores`) | Written, first run in dev |
+| ML: retrieval | `questions`, `vector_index`, `deploy_agents`, `score_agents`, `teardown` (job `retrieval`) | In `finance_bench_ml`: FinanceBench's questions, the Vector Search index `children_index`, one deployed agent per retrieval method, and their scores (`agent_scores`, `agent_question_scores`). Details: [doc/retrieval/agents.md](doc/retrieval/agents.md) | Written, first run in dev |
 
 The tasks run in this order in the job `ingest_financebench`: `download`, `bronze_pdfs`, `bronze_split`, `silver_parse`, `gold_chunk`, `gold_embed`.
 
@@ -89,7 +116,10 @@ Cuts the parsed elements into **parents** and **children**. A parent is a sectio
 
 Gives every child a vector with `ai_query` on `databricks-gte-large-en` (1,024 numbers) and saves it in `gold_embeddings`: the child's columns and its `embedding`. A table child is embedded without its HTML tags, and the text sent to the model is cut at `MAX_EMBED_CHARS` (16,000) characters; the stored `text` is the child as it is. The vectors are not kept in `gold_children`, because `gold_chunk` replaces a document's children whenever a new part arrives: in their own table, a child is embedded once and again only when its text changes. A run first deletes the vectors whose child is gone or changed (a `MERGE` on `child_id` and `text`), then embeds the children with no vector, 20 documents (`DOCS_PER_BATCH`) per save point. Change data feed is on, so a Vector Search Delta Sync index with self-managed embeddings can sync from it. The notebook is [src/gold/embed.ipynb](src/gold/embed.ipynb).
 
-## 6. Retrieval: the agents and their scores
+## 6. ML: the agents and their scores
+
+The full description, with flowcharts of the agent, the deployment and the scoring, and the budget levers: [doc/retrieval/agents.md](doc/retrieval/agents.md).
+
 
 A separate job, `retrieval`, run by hand. It writes to its own schema, `finance_bench_ml`, and only reads gold.
 
@@ -104,6 +134,7 @@ A separate job, `retrieval`, run by hand. It writes to its own schema, `finance_
 ```bash
 databricks bundle deploy -t dev                       # CI does this on every push
 databricks bundle run ingest_financebench -t dev      # download, bronze (load, split), silver (parse), gold (chunk, embed)
+databricks bundle run retrieval -t dev                # ML: questions, index, deploy the agents, score them, teardown
 python -m pytest                                      # unit tests, no Databricks needed
 ```
 
@@ -130,4 +161,5 @@ Failures are not handled: a download, a PDF that cannot be cut or a parse that r
 | [doc/setup.md](doc/setup.md) | CLI install, authentication, deploying the bundle, CI/CD, GitHub secrets, Unity Catalog grants |
 | [doc/download/download.md](doc/download/download.md) | How the PDF download works |
 | [doc/medallion/bronze/bronze.md](doc/medallion/bronze/bronze.md) | The bronze tables, the Auto Loader load and the split |
-| [tests/](tests/) | Unit tests: cutting a PDF into parts |
+| [doc/retrieval/agents.md](doc/retrieval/agents.md) | **The ML stage**: the agent, its deployment, MLflow tracking, the scoring and the budget constraints, with flowcharts |
+| [tests/](tests/) | Unit tests: cutting a PDF into parts, and the FinanceBench scores |
