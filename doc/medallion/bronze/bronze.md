@@ -2,15 +2,7 @@
 
 The bronze layer has its own schema (`finance_bench_bronze`, shared by dev and prod) and two tasks of the `ingest_financebench` job. `bronze_pdfs` runs after [part 1, download](../../download/download.md) and loads the PDFs from the volume into the Delta table `bronze_pdfs`, as is. `bronze_split` then cuts the PDFs of more than 50 pages into parts and stores them in `bronze_pdf_parts`. Nothing is parsed or transformed: the parts are still raw bytes. Silver (parsed plain text) and gold (chunked text) come later.
 
-```mermaid
-flowchart TD
-    V[("volume: pdfs/*.pdf<br/>from the download task")] -->|"bronze_pdfs: Auto Loader, binaryFile,<br/>checkpoint, only new files"| B[("bronze_pdfs<br/>whole PDFs as bytes")]
-    B --> T{"bronze_split: does the PDF<br/>already have parts?"}
-    T -- yes --> SK["skip: a rerun does nothing"]
-    T -- no --> R{"More than PART_PAGES pages?"}
-    R -- "yes: cut, one PDF per task,<br/>in parallel" --> P[("bronze_pdf_parts<br/>path, part_no, page_offset, pages, content")]
-    R -- "no: one part, original bytes" --> P
-```
+![Loading and cutting the PDFs](../../images/bronze.png)
 
 The code and a step-by-step explanation are in the notebook [src/bronze/bronze_pdfs.ipynb](../../../src/bronze/bronze_pdfs.ipynb). The task is defined in [resources/ingest_job.yml](../../../resources/ingest_job.yml) and takes no parameters: the names are constants at the top of the notebook.
 
