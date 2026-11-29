@@ -10,6 +10,8 @@ A question goes:
   3. Optionally LLMListwiseRerank (stage 2): an LLM orders the parents and keeps the best num_parents.
   4. The LLM answers from the parents, citing them as [n]. The response's custom_outputs.sources lists the parents
      (document and pages) in the order given to the LLM: score_agents scores retrieval from it.
+
+Steps 1 to 4 run as one LangChain pipeline (FinanceBenchRAG.chain): retrieve | format the sources | prompt | LLM.
 """
 
 import json
@@ -24,7 +26,9 @@ from langchain_classic.retrievers import ContextualCompressionRetriever
 from langchain_classic.retrievers.document_compressors import LLMListwiseRerank
 from langchain_classic.retrievers.multi_vector import MultiVectorRetriever
 from langchain_core.documents import Document
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnableLambda, RunnablePassthrough
 from langchain_core.stores import BaseStore
 from langchain_core.vectorstores import VectorStore
 from mlflow.models import ModelConfig
@@ -57,6 +61,10 @@ CHILD_COLUMNS = ["child_id", "parent_id", "doc_name", "kind", "text", "page_star
 SYSTEM_PROMPT = """You answer questions about SEC filings using only the sources given.
 Cite each fact as [n], the number of its source. Give numbers with their units and period, as in the source.
 If the sources do not contain the answer, say so instead of guessing."""
+PROMPT = ChatPromptTemplate.from_messages([
+    ("system", SYSTEM_PROMPT),
+    ("human", "Sources:\n\n{sources}\n\nQuestion: {question}"),
+])
 
 mlflow.langchain.autolog()  # the retriever and the LLM calls become spans of the endpoint's traces
 w = WorkspaceClient()  # in Model Serving: the endpoint's credentials for the resources it was logged with
@@ -118,31 +126,40 @@ class ParentStore(BaseStore[str, Document]):
 
 
 class FinanceBenchRAG(ResponsesAgent):
+    """The agent: one LangChain pipeline, {question, doc_name} -> + documents -> + sources -> + answer."""
+
     def __init__(self):
         self.llm = ChatDatabricks(endpoint=LLM_ENDPOINT, max_tokens=2048)
         self.parent_reranker = LLMListwiseRerank.from_llm(llm=self.llm, top_n=NUM_PARENTS)  # stage 2
+        self.chain = (
+            RunnablePassthrough.assign(documents=RunnableLambda(self.retrieve))  # the parents, best first
+            | RunnablePassthrough.assign(sources=RunnableLambda(self.format_sources))  # numbered, for the prompt
+            | RunnablePassthrough.assign(answer=PROMPT | self.llm | StrOutputParser())  # the answer, citing [n]
+        )
 
-    def retriever(self, doc_name: str | None):
-        """The parent-child retriever, limited to one filing when doc_name is given."""
-        parents = MultiVectorRetriever(
+    def retrieve(self, inputs: dict) -> list[Document]:
+        """The parent-child retrieval: children from ChildIndex, their parents from ParentStore, then stage 2."""
+        parents = MultiVectorRetriever(  # LangChain's parent-child retrieval: search children, return their parents
             vectorstore=ChildIndex(), docstore=ParentStore(), id_key="parent_id",
-            search_kwargs={"k": NUM_CHILDREN, "doc_name": doc_name},
+            search_kwargs={"k": NUM_CHILDREN, "doc_name": inputs.get("doc_name")},  # doc_name: one filing, or all
         )
         if RERANK_PARENTS:
-            return ContextualCompressionRetriever(base_compressor=self.parent_reranker, base_retriever=parents)
-        return parents
+            parents = ContextualCompressionRetriever(base_compressor=self.parent_reranker, base_retriever=parents)
+        return parents.invoke(inputs["question"])
+
+    @staticmethod
+    def format_sources(inputs: dict) -> str:
+        return "\n\n".join(f"[{n}] {d.metadata['doc_name']}, pages {d.metadata['page_start']}-"
+                           f"{d.metadata['page_end']}\n{d.page_content}"
+                           for n, d in enumerate(inputs["documents"], start=1))
 
     def predict(self, request: ResponsesAgentRequest) -> ResponsesAgentResponse:  # traced by MLflow as the AGENT span
-        question = request.input[-1].content
-        doc_name = (request.custom_inputs or {}).get("doc_name")  # optional: search one filing only
-        documents = self.retriever(doc_name).invoke(question)
-        sources = "\n\n".join(f"[{n}] {d.metadata['doc_name']}, pages {d.metadata['page_start']}-"
-                              f"{d.metadata['page_end']}\n{d.page_content}" for n, d in enumerate(documents, start=1))
-        answer = self.llm.invoke([SystemMessage(SYSTEM_PROMPT),
-                                  HumanMessage(f"Sources:\n\n{sources}\n\nQuestion: {question}")]).content
+        result = self.chain.invoke({"question": request.input[-1].content,
+                                    "doc_name": (request.custom_inputs or {}).get("doc_name")})
         return ResponsesAgentResponse(
-            output=[self.create_text_output_item(text=answer, id=str(uuid.uuid4()))],
-            custom_outputs={"method": METHOD, "sources": [{"parent_id": d.id, **d.metadata} for d in documents]},
+            output=[self.create_text_output_item(text=result["answer"], id=str(uuid.uuid4()))],
+            custom_outputs={"method": METHOD,
+                            "sources": [{"parent_id": d.id, **d.metadata} for d in result["documents"]]},
         )
 
 
