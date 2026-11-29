@@ -1,0 +1,36 @@
+resources:
+  jobs:
+    retrieval:
+      name: retrieval
+      # The agents: FinanceBench's questions, the Vector Search index, one agent per retrieval method, their scores.
+      # Run by hand. Vector Search is billed per hour while its endpoint exists, so teardown always runs.
+      tasks:
+        - task_key: questions
+          notebook_task:
+            notebook_path: ../src/retrieval/questions.ipynb
+
+        - task_key: vector_index
+          depends_on:
+            - task_key: questions
+          notebook_task:
+            notebook_path: ../src/retrieval/vector_index.ipynb
+
+        - task_key: deploy_agents
+          depends_on:
+            - task_key: vector_index
+          notebook_task:
+            notebook_path: ../src/retrieval/deploy_agents.ipynb
+
+        - task_key: score_agents
+          depends_on:
+            - task_key: deploy_agents
+          notebook_task:
+            notebook_path: ../src/retrieval/score_agents.ipynb
+
+        # Stop the Vector Search endpoint whether the earlier tasks succeeded or failed
+        - task_key: teardown
+          depends_on:
+            - task_key: score_agents
+          run_if: ALL_DONE
+          notebook_task:
+            notebook_path: ../src/retrieval/teardown.ipynb

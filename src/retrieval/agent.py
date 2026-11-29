@@ -38,7 +38,7 @@ from mlflow.types.responses import ResponsesAgentRequest, ResponsesAgentResponse
 config = ModelConfig(development_config={  # for running this file by hand; deploy_agents logs the real config
     "method": "c_rerank_children", "query_type": "HYBRID", "rerank_children": True, "rerank_parents": False,
     "num_children": 10, "num_parents": 4,
-    "index_name": "workspace.finance_bench_gold.gold_embeddings_index",
+    "index_name": "workspace.finance_bench_ml.children_index",  # the Vector Search index on gold_embeddings
     "parents_table": "workspace.finance_bench_gold.gold_parents",
     "embedding_endpoint": "databricks-gte-large-en",
     "llm_endpoint": "databricks-meta-llama-3-3-70b-instruct",  # a Databricks-hosted model, with tool calling
