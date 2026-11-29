@@ -1,0 +1,12 @@
+flowchart LR
+    F["agent.py<br/>one file"] -->|"log_model, with a model_config"| M1["MLflow model a"] & M2["MLflow model b"] & M3["MLflow model c"] & M4["MLflow model d"]
+    M1 & M2 & M3 & M4 -->|register_model| U["Unity Catalog<br/>finance_bench_ml.financebench_rag_*"]
+    U -->|"agents.deploy, scale_to_zero"| E["4 serving endpoints<br/>+ Review Apps"]
+    E -->|"agent, version, endpoint"| T[("agent_endpoints")]
+
+    classDef code fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
+    classDef mlflow fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
+    classDef ml fill:#dcfce7,stroke:#15803d,color:#052e16
+    class F code
+    class M1,M2,M3,M4,U mlflow
+    class E,T ml

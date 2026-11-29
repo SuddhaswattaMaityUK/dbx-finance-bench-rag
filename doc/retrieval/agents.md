@@ -9,51 +9,9 @@ It writes only to the ML schema, `workspace.finance_bench_ml`, and reads gold.
 
 ## The whole flow
 
-```mermaid
-flowchart LR
-    subgraph GOLD["Gold (data engineering)"]
-        GE[("gold_embeddings<br/>a vector per child")]
-        GP[("gold_parents<br/>sections and tables")]
-    end
-    subgraph ML["ML schema: finance_bench_ml"]
-        Q[("financebench_questions<br/>150 questions")]
-        IX[("children_index<br/>Vector Search, triggered")]
-        UC[["4 Unity Catalog models<br/>financebench_rag_*"]]
-        S1[("agent_scores")]
-        S2[("agent_question_scores")]
-    end
-    subgraph SERVE["Model Serving"]
-        A1(["agent a_ann"])
-        A2(["agent b_hybrid"])
-        A3(["agent c_rerank_children"])
-        A4(["agent d_rerank_both"])
-    end
-    subgraph MLF["MLflow: /Shared/financebench_agents"]
-        RUNS["runs: one per agent and score"]
-        TR["traces: one per question"]
-    end
+![The ML stage: gold, the ML schema, Model Serving and MLflow](../../doc/images/ml_flow.png)
 
-    GE -->|"vector_index: sync"| IX
-    UC -->|"deploy_agents: agents.deploy"| A1 & A2 & A3 & A4
-    A1 & A2 & A3 & A4 -->|"search children"| IX
-    A1 & A2 & A3 & A4 -->|"read parents"| GP
-    Q -->|"score_agents: the same questions"| A1 & A2 & A3 & A4
-    A1 & A2 & A3 & A4 -->|"responses: answer + sources"| SC{{"scoring.py<br/>no LLM judge"}}
-    SC --> S1 & S2
-    SC --> RUNS
-    A1 & A2 & A3 & A4 -.-> TR
-
-    classDef gold fill:#fef3c7,stroke:#b45309,color:#451a03
-    classDef ml fill:#dcfce7,stroke:#15803d,color:#052e16
-    classDef serve fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
-    classDef mlflow fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
-    classDef score fill:#ffe4e6,stroke:#be123c,color:#4c0519
-    class GE,GP gold
-    class Q,IX,UC,S1,S2 ml
-    class A1,A2,A3,A4 serve
-    class RUNS,TR mlflow
-    class SC score
-```
+<sub>Source: [doc/diagrams/ml_flow.mmd](../../doc/diagrams/ml_flow.mmd), rendered by [doc/diagrams/render.sh](../../doc/diagrams/render.sh).</sub>
 
 | Task | Does | Writes |
 | --- | --- | --- |
@@ -68,25 +26,9 @@ flowchart LR
 One file, [src/retrieval/agent.py](../../src/retrieval/agent.py), an MLflow `ResponsesAgent`. A question goes through one
 LangChain pipeline:
 
-```mermaid
-flowchart LR
-    IN(["question<br/>+ doc_name"]) --> EMB["embed the question<br/>gte-large-en"]
-    EMB --> CH["search the children<br/>ANN or HYBRID"]
-    CH --> RR1{"stage 1<br/>Databricks Reranker?"}
-    RR1 -->|"yes: top 50 → 10"| PC
-    RR1 -->|no| PC["MultiVectorRetriever<br/>children → parents"]
-    PC --> RR2{"stage 2<br/>LLMListwiseRerank?"}
-    RR2 -->|"yes: keep the best 4"| LLM
-    RR2 -->|no| LLM["answer from the parents<br/>Llama 3.3 70B, cites [n]"]
-    LLM --> OUT(["answer<br/>+ sources: documents, pages"])
+![One question through the agent](../../doc/images/agent.png)
 
-    classDef io fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
-    classDef step fill:#dcfce7,stroke:#15803d,color:#052e16
-    classDef paid fill:#ffedd5,stroke:#c2410c,color:#431407
-    class IN,OUT io
-    class EMB,CH,PC step
-    class RR1,RR2,LLM paid
-```
+<sub>Source: [doc/diagrams/agent.mmd](../../doc/diagrams/agent.mmd), rendered by [doc/diagrams/render.sh](../../doc/diagrams/render.sh).</sub>
 
 Orange steps are the ones that cost per question beyond the search itself.
 
@@ -112,20 +54,9 @@ scores show what each change is worth:
 
 ## Deployment
 
-```mermaid
-flowchart LR
-    F["agent.py<br/>one file"] -->|"log_model, with a model_config"| M1["MLflow model a"] & M2["MLflow model b"] & M3["MLflow model c"] & M4["MLflow model d"]
-    M1 & M2 & M3 & M4 -->|register_model| U["Unity Catalog<br/>finance_bench_ml.financebench_rag_*"]
-    U -->|"agents.deploy, scale_to_zero"| E["4 serving endpoints<br/>+ Review Apps"]
-    E -->|"agent, version, endpoint"| T[("agent_endpoints")]
+![From agent.py to four deployed agents](../../doc/images/deployment.png)
 
-    classDef code fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
-    classDef mlflow fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
-    classDef ml fill:#dcfce7,stroke:#15803d,color:#052e16
-    class F code
-    class M1,M2,M3,M4,U mlflow
-    class E,T ml
-```
+<sub>Source: [doc/diagrams/deployment.mmd](../../doc/diagrams/deployment.mmd), rendered by [doc/diagrams/render.sh](../../doc/diagrams/render.sh).</sub>
 
 - **Models from code.** `log_model` saves a copy of `agent.py` with the agent's config; it is not run as a script. A
   serving endpoint imports it, `ModelConfig` hands it that agent's settings, and `set_model` registers the agent.
@@ -156,24 +87,9 @@ The point of the stage: **which retrieval method answers FinanceBench best, for 
 endpoint, exactly as a user would, and scores each response with
 [scoring.py](../../src/retrieval/scoring.py), unit-tested in [tests/test_scoring.py](../../tests/test_scoring.py).
 
-```mermaid
-flowchart LR
-    Q[("financebench_questions<br/>for filings in gold")] --> D["evaluation rows<br/>inputs + expectations"]
-    D --> EV["mlflow.genai.evaluate<br/>per agent endpoint"]
-    EV --> R["response<br/>answer + sources"]
-    R --> RS["retrieval scores<br/>doc_hit, page_hit, mrr, evidence_recall"]
-    R --> AS["answer scores<br/>number_match, answered"]
-    RS & AS --> T1[("agent_scores<br/>a row per agent and run")]
-    RS & AS --> T2[("agent_question_scores<br/>a row per question")]
-    EV -.-> MF["MLflow run + traces"]
+![How the agents are scored](../../doc/images/scoring.png)
 
-    classDef ml fill:#dcfce7,stroke:#15803d,color:#052e16
-    classDef score fill:#ffe4e6,stroke:#be123c,color:#4c0519
-    classDef mlflow fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
-    class Q,D,T1,T2 ml
-    class EV,R,RS,AS score
-    class MF mlflow
-```
+<sub>Source: [doc/diagrams/scoring.mmd](../../doc/diagrams/scoring.mmd), rendered by [doc/diagrams/render.sh](../../doc/diagrams/render.sh).</sub>
 
 ### What is scored
 

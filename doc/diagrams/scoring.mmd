@@ -1,0 +1,16 @@
+flowchart LR
+    Q[("financebench_questions<br/>for filings in gold")] --> D["evaluation rows<br/>inputs + expectations"]
+    D --> EV["mlflow.genai.evaluate<br/>per agent endpoint"]
+    EV --> R["response<br/>answer + sources"]
+    R --> RS["retrieval scores<br/>doc_hit, page_hit, mrr, evidence_recall"]
+    R --> AS["answer scores<br/>number_match, answered"]
+    RS & AS --> T1[("agent_scores<br/>a row per agent and run")]
+    RS & AS --> T2[("agent_question_scores<br/>a row per question")]
+    EV -.-> MF["MLflow run + traces"]
+
+    classDef ml fill:#dcfce7,stroke:#15803d,color:#052e16
+    classDef score fill:#ffe4e6,stroke:#be123c,color:#4c0519
+    classDef mlflow fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
+    class Q,D,T1,T2 ml
+    class EV,R,RS,AS score
+    class MF mlflow

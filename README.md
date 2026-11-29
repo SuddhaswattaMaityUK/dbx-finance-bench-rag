@@ -11,38 +11,9 @@ Everything is a Databricks Asset Bundle. Pushing a branch deploys it to `dev`, a
 
 ## At a glance
 
-```mermaid
-flowchart LR
-    subgraph DE["Data engineering: job ingest_financebench"]
-        A[FinanceBench PDFs] -->|download| V[("UC volume<br/>pdfs/")]
-        V -->|Auto Loader| B[("bronze_pdfs<br/>raw bytes")]
-        B -->|"split into parts<br/>of 50 pages"| T[("bronze_pdf_parts")]
-        T -->|"ai_parse_document<br/>MERGE, self-repairing"| S[("silver_parsed<br/>parsed elements")]
-        S -->|"change data feed<br/>sections, splitters"| G[("gold_parents<br/>gold_children")]
-        G -->|"ai_query, once<br/>gte-large-en"| E[("gold_embeddings<br/>a vector per child")]
-    end
-    subgraph ML["ML: job retrieval"]
-        E -->|"sync, triggered"| IX[("children_index<br/>Vector Search")]
-        IX --> AG(["4 agents<br/>LangChain parent-child retrieval"])
-        G -->|parents| AG
-        Q[("financebench_questions")] -->|"the same questions"| AG
-        AG -->|"answers + sources"| SC{{"scoring<br/>no LLM judge"}}
-        SC --> R[("agent_scores<br/>agent_question_scores")]
-    end
-    AG -.->|"models, endpoints, traces"| MF["MLflow<br/>Unity Catalog, Model Serving"]
-    SC -.->|runs| MF
+![The project: data engineering, then the ML stage, tracked in MLflow](doc/images/overview.png)
 
-    classDef de fill:#fef3c7,stroke:#b45309,color:#451a03
-    classDef ml fill:#dcfce7,stroke:#15803d,color:#052e16
-    classDef agent fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
-    classDef score fill:#ffe4e6,stroke:#be123c,color:#4c0519
-    classDef mlflow fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
-    class A,V,B,T,S,G,E de
-    class IX,Q,R ml
-    class AG agent
-    class SC score
-    class MF mlflow
-```
+<sub>Source: [doc/diagrams/overview.mmd](doc/diagrams/overview.mmd), rendered by [doc/diagrams/render.sh](doc/diagrams/render.sh).</sub>
 
 | Layer | Task | Output | Status |
 | --- | --- | --- | --- |

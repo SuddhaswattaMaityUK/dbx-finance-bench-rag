@@ -1,0 +1,17 @@
+flowchart LR
+    IN(["question<br/>+ doc_name"]) --> EMB["embed the question<br/>gte-large-en"]
+    EMB --> CH["search the children<br/>ANN or HYBRID"]
+    CH --> RR1{"stage 1<br/>Databricks Reranker?"}
+    RR1 -->|"yes: top 50 → 10"| PC
+    RR1 -->|no| PC["MultiVectorRetriever<br/>children → parents"]
+    PC --> RR2{"stage 2<br/>LLMListwiseRerank?"}
+    RR2 -->|"yes: keep the best 4"| LLM
+    RR2 -->|no| LLM["answer from the parents<br/>Llama 3.3 70B, cites [n]"]
+    LLM --> OUT(["answer<br/>+ sources: documents, pages"])
+
+    classDef io fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
+    classDef step fill:#dcfce7,stroke:#15803d,color:#052e16
+    classDef paid fill:#ffedd5,stroke:#c2410c,color:#431407
+    class IN,OUT io
+    class EMB,CH,PC step
+    class RR1,RR2,LLM paid
