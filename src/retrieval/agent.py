@@ -40,7 +40,18 @@ config = ModelConfig(development_config={  # for running this file by hand; depl
     "llm_endpoint": "databricks-meta-llama-3-3-70b-instruct",  # a Databricks-hosted model, with tool calling
     "warehouse_id": "e0a76349473c22b9",
 })
-C = config.get
+# The agent's settings: the model_config it was logged with (one per retrieval method), read once
+METHOD = config.get("method")  # which agent this is: a_ann, b_hybrid, c_rerank_children, d_rerank_both
+QUERY_TYPE = config.get("query_type")  # ANN: vectors only. HYBRID: vectors plus keywords
+RERANK_CHILDREN = config.get("rerank_children")  # stage 1: the Databricks Reranker reorders the children
+RERANK_PARENTS = config.get("rerank_parents")  # stage 2: an LLM reorders the parents and keeps NUM_PARENTS
+NUM_CHILDREN = config.get("num_children")  # children found; their distinct parents are returned
+NUM_PARENTS = config.get("num_parents")  # parents kept by stage 2
+INDEX_NAME = config.get("index_name")
+PARENTS_TABLE = config.get("parents_table")
+EMBEDDING_ENDPOINT = config.get("embedding_endpoint")  # must be the model gold_embed used
+LLM_ENDPOINT = config.get("llm_endpoint")
+WAREHOUSE_ID = config.get("warehouse_id")  # the SQL warehouse ParentStore reads gold_parents through
 
 CHILD_COLUMNS = ["child_id", "parent_id", "doc_name", "kind", "text", "page_start", "page_end"]
 SYSTEM_PROMPT = """You answer questions about SEC filings using only the sources given.
@@ -54,14 +65,15 @@ w = WorkspaceClient()  # in Model Serving: the endpoint's credentials for the re
 class ChildIndex(VectorStore):
     """The children: the index searched as the config says. Each hit keeps its score in its metadata."""
 
-    def similarity_search(self, query: str, k: int = 10, doc_name: str | None = None, **kwargs) -> list[Document]:
-        vector = w.serving_endpoints.query(name=C("embedding_endpoint"), input=[query]).data[0].embedding
+    def similarity_search(self, query: str, k: int = NUM_CHILDREN, doc_name: str | None = None,
+                          **kwargs) -> list[Document]:
+        vector = w.serving_endpoints.query(name=EMBEDDING_ENDPOINT, input=[query]).data[0].embedding
         response = w.vector_search_indexes.query_index(
-            index_name=C("index_name"), columns=CHILD_COLUMNS, num_results=k, query_vector=vector,
-            query_text=query if C("query_type") == "HYBRID" else None, query_type=C("query_type"),
+            index_name=INDEX_NAME, columns=CHILD_COLUMNS, num_results=k, query_vector=vector,
+            query_text=query if QUERY_TYPE == "HYBRID" else None, query_type=QUERY_TYPE,
             reranker=RerankerConfig(  # stage 1: the Databricks Reranker reorders the top 50 children
                 model="databricks_reranker", parameters=RerankerConfigRerankerParameters(columns_to_rerank=["text"]),
-            ) if C("rerank_children") else None,
+            ) if RERANK_CHILDREN else None,
             filters_json=json.dumps({"doc_name": doc_name}) if doc_name else None,
         )
         names = [column.name for column in response.manifest.columns]  # CHILD_COLUMNS, then "score"
@@ -85,8 +97,8 @@ class ParentStore(BaseStore[str, Document]):
         if not keys:
             return []
         rows = w.statement_execution.execute_statement(
-            warehouse_id=C("warehouse_id"), wait_timeout="30s",
-            statement=f"SELECT parent_id, doc_name, page_start, page_end, text FROM {C('parents_table')} "
+            warehouse_id=WAREHOUSE_ID, wait_timeout="30s",
+            statement=f"SELECT parent_id, doc_name, page_start, page_end, text FROM {PARENTS_TABLE} "
                       f"WHERE parent_id IN ({', '.join(f':p{i}' for i in range(len(keys)))})",
             parameters=[StatementParameterListItem(name=f"p{i}", value=key) for i, key in enumerate(keys)],
         ).result.data_array or []  # every value comes as a string
@@ -107,16 +119,16 @@ class ParentStore(BaseStore[str, Document]):
 
 class FinanceBenchRAG(ResponsesAgent):
     def __init__(self):
-        self.llm = ChatDatabricks(endpoint=C("llm_endpoint"), max_tokens=2048)
-        self.parent_reranker = LLMListwiseRerank.from_llm(llm=self.llm, top_n=C("num_parents"))  # stage 2
+        self.llm = ChatDatabricks(endpoint=LLM_ENDPOINT, max_tokens=2048)
+        self.parent_reranker = LLMListwiseRerank.from_llm(llm=self.llm, top_n=NUM_PARENTS)  # stage 2
 
     def retriever(self, doc_name: str | None):
         """The parent-child retriever, limited to one filing when doc_name is given."""
         parents = MultiVectorRetriever(
             vectorstore=ChildIndex(), docstore=ParentStore(), id_key="parent_id",
-            search_kwargs={"k": C("num_children"), "doc_name": doc_name},
+            search_kwargs={"k": NUM_CHILDREN, "doc_name": doc_name},
         )
-        if C("rerank_parents"):
+        if RERANK_PARENTS:
             return ContextualCompressionRetriever(base_compressor=self.parent_reranker, base_retriever=parents)
         return parents
 
@@ -130,7 +142,7 @@ class FinanceBenchRAG(ResponsesAgent):
                                   HumanMessage(f"Sources:\n\n{sources}\n\nQuestion: {question}")]).content
         return ResponsesAgentResponse(
             output=[self.create_text_output_item(text=answer, id=str(uuid.uuid4()))],
-            custom_outputs={"method": C("method"), "sources": [{"parent_id": d.id, **d.metadata} for d in documents]},
+            custom_outputs={"method": METHOD, "sources": [{"parent_id": d.id, **d.metadata} for d in documents]},
         )
 
 
