@@ -1,4 +1,4 @@
-# Retrieval: agents, MLflow and scoring
+# FinanceBench RAG Agent: retrieval, MLflow and scoring
 
 The ML stage, after gold. The job `retrieval` builds a search index on the gold chunks, deploys one **agent** per
 retrieval method, sends every agent the same FinanceBench questions, and **scores** the answers, with everything tracked

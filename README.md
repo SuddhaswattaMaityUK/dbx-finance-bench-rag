@@ -1,4 +1,4 @@
-# dbx-finance-bench-rag
+# FinanceBench RAG Agent
 
 A full-stack RAG project on Databricks over the [FinanceBench](https://github.com/patronus-ai/financebench) filings: 368 SEC filings (10-Ks, 10-Qs, 8-Ks), most of them 100 to 300 pages long. It goes from the raw PDFs to deployed, scored agents:
 
