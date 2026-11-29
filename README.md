@@ -2,6 +2,14 @@
 
 From 368 SEC filings to deployed, scored RAG agents on Databricks: data engineering, ML agents, MLflow tracking, on a small budget.
 
+## Results
+
+![The data pipeline in numbers](doc/images/results_pipeline.png)
+
+Agent scores and cost against quality: added after the first scoring run ([doc/results/charts.py](doc/results/charts.py) draws them from the scoring tables).
+
+## How it works
+
 <sub>Rounded ends = start or end · rectangle = a step · diamond = a decision · cylinder = stored data · parallelogram = input or output</sub>
 
 ![The project, end to end](doc/images/overview.png)
@@ -58,3 +66,4 @@ Pushing a branch deploys to `dev`; merging to `master` deploys to `prod` ([doc/s
 | [doc/setup.md](doc/setup.md) | Install, deploy, CI/CD, grants |
 | [doc/code_standard.md](doc/code_standard.md) | How the code is written |
 | [doc/diagrams/](doc/diagrams/) | The diagrams' sources; `render.sh` makes the PNGs |
+| [doc/results/charts.py](doc/results/charts.py) | Draws the results charts from the pipeline and scoring tables |
