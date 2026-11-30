@@ -12,13 +12,16 @@ A question goes:
   2. MultiVectorRetriever (LangChain's parent-child retrieval): the children's parent_ids, each once, in rank order,
      read from ParentStore (gold_parents, through a SQL warehouse). The parents: whole sections and tables.
   3. Optionally LLMListwiseRerank (stage 2): an LLM orders the parents and keeps the best num_parents.
-  4. The LLM answers from the parents, citing them as [n]. The response's custom_outputs.sources lists the parents
-     (document and pages) in the order given to the LLM: score_agents scores retrieval from it.
+  4. The LLM answers from the parents, citing them as [n]; with calculator, it works out every sum with the
+     calculate tool (a few rounds of tool calls) instead of in its head. The response's custom_outputs.sources lists
+     the parents (document and pages) in the order given to the LLM: score_agents scores retrieval from it.
 
 Steps 0 to 4 run as one LangChain pipeline (FinanceBenchRAG.chain): transform | retrieve | format | prompt | LLM.
 """
 
+import ast
 import json
+import operator
 import re
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -32,18 +35,20 @@ from langchain_classic.retrievers import ContextualCompressionRetriever
 from langchain_classic.retrievers.document_compressors import LLMListwiseRerank
 from langchain_classic.retrievers.multi_vector import MultiVectorRetriever
 from langchain_core.documents import Document
+from langchain_core.messages import ToolMessage
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableLambda, RunnablePassthrough
 from langchain_core.stores import BaseStore
+from langchain_core.tools import tool
 from langchain_core.vectorstores import VectorStore
 from mlflow.models import ModelConfig
 from mlflow.pyfunc import ResponsesAgent
 from mlflow.types.responses import ResponsesAgentRequest, ResponsesAgentResponse
 
 config = ModelConfig(development_config={  # for running this file by hand; deploy_agents logs the real config
-    "method": "c_rerank_children", "query_transform": "none", "query_type": "HYBRID", "rerank_children": True,
-    "rerank_parents": False,
+    "method": "c_rerank_children", "query_transform": "none", "calculator": False, "query_type": "HYBRID",
+    "rerank_children": True, "rerank_parents": False,
     "num_children": 10, "num_parents": 4,
     "index_name": "workspace.finance_bench_ml.children_index",  # the Vector Search index on gold_embeddings
     "parents_table": "workspace.finance_bench_gold.gold_parents",
@@ -54,6 +59,7 @@ config = ModelConfig(development_config={  # for running this file by hand; depl
 # The agent's settings: the model_config it was logged with (one per retrieval method), read once
 METHOD = config.get("method")  # which agent this is, such as c_rerank_children
 QUERY_TRANSFORM = config.get("query_transform")  # stage 0: none, hyde or multi_query
+CALCULATOR = config.get("calculator")  # stage 4: the LLM works out sums with the calculate tool
 QUERY_TYPE = config.get("query_type")  # ANN: vectors only. HYBRID: vectors plus keywords
 RERANK_CHILDREN = config.get("rerank_children")  # stage 1: the Databricks Reranker reorders the children
 RERANK_PARENTS = config.get("rerank_parents")  # stage 2: an LLM reorders the parents and keeps NUM_PARENTS
@@ -68,6 +74,9 @@ WAREHOUSE_ID = config.get("warehouse_id")  # the SQL warehouse ParentStore reads
 QUERIES = 3  # multi_query: the search queries the LLM writes
 LIST_MARKER = re.compile(r"^\s*(?:[-•*]|\d+[.)])\s+")  # "1. ", "- ": not the 3 of "3M" or a year
 RRF_K = 60  # reciprocal rank fusion: a child scores 1 / (RRF_K + its rank) in each list it is in
+TOOL_ROUNDS = 5  # calculator: rounds of tool calls before the LLM must answer
+OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+             ast.Pow: operator.pow, ast.USub: operator.neg, ast.UAdd: operator.pos}
 CHILD_COLUMNS = ["child_id", "parent_id", "doc_name", "kind", "text", "page_start", "page_end"]
 SYSTEM_PROMPT = """You answer questions about SEC filings using only the sources given.
 Cite each fact as [n], the number of its source. Give numbers with their units and period, as in the source.
@@ -87,10 +96,32 @@ question below. If it needs several facts (years, segments, line items), give ea
 filing would use. Write one query per line, with nothing else.
 
 Question: {question}""").partial(queries=str(QUERIES))
+CALCULATOR_PROMPT = """
+Work out every calculation with the calculate tool, one expression at a time, and use its results, never your own."""
 PROMPT = ChatPromptTemplate.from_messages([
-    ("system", SYSTEM_PROMPT),
+    ("system", SYSTEM_PROMPT + (CALCULATOR_PROMPT if CALCULATOR else "")),
     ("human", "Sources:\n\n{sources}\n\nQuestion: {question}"),
 ])
+
+
+
+@tool
+def calculate(expression: str) -> str:
+    """Work out an arithmetic expression of numbers, + - * / ** and brackets, such as (65984 / 65398) ** (1 / 2) - 1.
+    Write numbers without commas, units or % signs. Returns the result, or the error."""
+    def value(node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
+            return node.value
+        if isinstance(node, ast.BinOp) and type(node.op) in OPERATORS:
+            return OPERATORS[type(node.op)](value(node.left), value(node.right))
+        if isinstance(node, ast.UnaryOp) and type(node.op) in OPERATORS:
+            return OPERATORS[type(node.op)](value(node.operand))
+        raise ValueError(f"not arithmetic: {ast.unparse(node)}")
+    try:  # the error goes back to the LLM, which can write the expression again
+        return f"{value(ast.parse(expression.replace(',', ''), mode='eval').body):.6g}"
+    except (SyntaxError, ValueError, ZeroDivisionError, OverflowError) as error:
+        return f"error: {error}"
+
 
 mlflow.langchain.autolog()  # the retriever and the LLM calls become spans of the endpoint's traces
 w = WorkspaceClient()  # in Model Serving: the endpoint's credentials for the resources it was logged with
@@ -175,12 +206,14 @@ class FinanceBenchRAG(ResponsesAgent):
     def __init__(self):
         self.llm = ChatDatabricks(endpoint=LLM_ENDPOINT, max_tokens=2048)
         self.query_llm = ChatDatabricks(endpoint=LLM_ENDPOINT, max_tokens=300)  # stage 0: short outputs
+        self.llm_with_calculator = self.llm.bind_tools([calculate])
         self.parent_reranker = LLMListwiseRerank.from_llm(llm=self.llm, top_n=NUM_PARENTS)  # stage 2
         self.chain = (
             RunnablePassthrough.assign(searches=RunnableLambda(self.transform))  # stage 0: what is searched
             | RunnablePassthrough.assign(documents=RunnableLambda(self.retrieve))  # the parents, best first
             | RunnablePassthrough.assign(sources=RunnableLambda(self.format_sources))  # numbered, for the prompt
-            | RunnablePassthrough.assign(answer=PROMPT | self.llm | StrOutputParser())  # the answer, citing [n]
+            | RunnablePassthrough.assign(answer=RunnableLambda(self.answer) if CALCULATOR  # the answer, citing [n]
+                                         else PROMPT | self.llm | StrOutputParser())
         )
 
     def transform(self, inputs: dict) -> list[tuple[str, str]]:
@@ -205,6 +238,18 @@ class FinanceBenchRAG(ResponsesAgent):
         if RERANK_PARENTS:
             parents = ContextualCompressionRetriever(base_compressor=self.parent_reranker, base_retriever=parents)
         return parents.invoke(inputs["question"])
+
+    def answer(self, inputs: dict) -> str:
+        """Stage 4 with the calculator: the LLM calls calculate as often as it needs, then answers."""
+        messages = PROMPT.format_messages(sources=inputs["sources"], question=inputs["question"])
+        for _ in range(TOOL_ROUNDS):
+            reply = self.llm_with_calculator.invoke(messages)
+            messages.append(reply)
+            if not reply.tool_calls:
+                return reply.content
+            messages += [ToolMessage(calculate.invoke(call["args"]), tool_call_id=call["id"])
+                         for call in reply.tool_calls]
+        return self.llm.invoke(messages).content  # out of rounds: answer with the results so far
 
     @staticmethod
     def format_sources(inputs: dict) -> str:
