@@ -110,4 +110,6 @@ Pushing a branch deploys to `dev`; merging to `master` deploys to `prod` ([doc/s
 | [doc/diagrams/](doc/diagrams/) | The diagrams' sources; `render.sh` makes the PNGs |
 | [doc/results/charts.py](doc/results/charts.py) | Draws the results charts from the pipeline and scoring tables |
 | [src/misc/cleanup.ipynb](src/misc/cleanup.ipynb) | Job `cleanup`, run by hand: drops what only the jobs' service principal can (tables, volumes, models) |
+| [src/misc/chunking_debug.ipynb](src/misc/chunking_debug.ipynb) | One filing step by step: elements, sections, its children drawn by Chonkie's `Visualizer`, a check against gold, and what a question finds. Read-only, run by hand |
+| [src/misc/chunking_check.py](src/misc/chunking_check.py) | All 150 questions: how often plain vector search finds the evidence, with each kind of child left out, or with a candidate chunking built in SQL |
 | [doc/results/bill.py](doc/results/bill.py) | The bill for a day: DBUs and list-price dollars by product, SKU, job and endpoint |
