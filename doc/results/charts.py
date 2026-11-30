@@ -21,8 +21,8 @@ from databricks.sdk.service.sql import StatementState
 
 WAREHOUSE_ID = "e0a76349473c22b9"  # Serverless Starter Warehouse
 OUT = Path(__file__).resolve().parents[1] / "images"
-AGENTS = ["a_ann", "b_hybrid", "c_rerank_children", "d_rerank_both"]  # fixed order: an agent keeps its colour
-COLORS = dict(zip(AGENTS, ["#257de0", "#f47230", "#00b894", "#f2a600"]))  # validated categorical slots 1-4
+AGENTS = ["a_ann", "b_hybrid", "c_rerank_children", "d_rerank_both", "e_hyde", "f_multi_query"]  # an agent keeps
+COLORS = dict(zip(AGENTS, ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]))  # its validated slot
 TEXT, TEXT_2, GRID = "#191919", "#666666", "#e5e5e5"
 LABEL_OFFSETS = {"b_hybrid": (10, -18)}  # below its dot: b and c sit close together on the cost chart
 SCORES = [("page_hit_mean", "Evidence page found"), ("mrr_mean", "Rank of the evidence (MRR)"),
