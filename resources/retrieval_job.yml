@@ -15,15 +15,19 @@ resources:
           notebook_task:
             notebook_path: ../src/retrieval/vector_index.ipynb
 
+        # Not retried by the job: a retry registers and deploys new versions on top of updates still in progress
         - task_key: deploy_agents
           depends_on:
             - task_key: vector_index
+          disable_auto_optimization: true
           notebook_task:
             notebook_path: ../src/retrieval/deploy_agents.ipynb
 
+        # Not retried by the job: a retry would append a second set of scores for the agents already scored
         - task_key: score_agents
           depends_on:
             - task_key: deploy_agents
+          disable_auto_optimization: true
           notebook_task:
             notebook_path: ../src/retrieval/score_agents.ipynb
 
