@@ -1,11 +1,11 @@
 resources:
   jobs:
-    cleanup_once:
-      name: cleanup_once
+    cleanup:
+      name: cleanup
       # Cleanup, run by hand: it runs as the service principal that owns the tables, volumes and models, which a user
       # cannot drop. First run 2026-11-30: one score table, d_rerank_both retired, no payload tables, old model
       # versions and unused checkpoints deleted. Each step does nothing when its work is already done.
       tasks:
-        - task_key: cleanup_once
+        - task_key: cleanup
           notebook_task:
-            notebook_path: ../src/retrieval/cleanup_once.ipynb
+            notebook_path: ../src/misc/cleanup.ipynb

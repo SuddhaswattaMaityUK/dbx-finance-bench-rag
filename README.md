@@ -101,4 +101,5 @@ Pushing a branch deploys to `dev`; merging to `master` deploys to `prod` ([doc/s
 | [doc/databricks_ui/](doc/databricks_ui/) | Screenshots of the project in the Databricks UI |
 | [doc/diagrams/](doc/diagrams/) | The diagrams' sources; `render.sh` makes the PNGs |
 | [doc/results/charts.py](doc/results/charts.py) | Draws the results charts from the pipeline and scoring tables |
+| [src/misc/cleanup.ipynb](src/misc/cleanup.ipynb) | Job `cleanup`, run by hand: drops what only the jobs' service principal can (tables, volumes, models) |
 | [doc/results/bill.py](doc/results/bill.py) | The bill for a day: DBUs and list-price dollars by product, SKU, job and endpoint |
