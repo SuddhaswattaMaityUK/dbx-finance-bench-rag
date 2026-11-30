@@ -1,0 +1,10 @@
+resources:
+  jobs:
+    cleanup_once:
+      name: cleanup_once
+      # One-off, run by hand once and then removed: one score table, d_rerank_both retired, no payload tables, old
+      # model versions and unused checkpoints deleted. Runs as the service principal that owns them.
+      tasks:
+        - task_key: cleanup_once
+          notebook_task:
+            notebook_path: ../src/retrieval/cleanup_once.ipynb

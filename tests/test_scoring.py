@@ -44,3 +44,11 @@ def test_number_match(answer, expected, score):
 def test_answered():
     assert answered("Capital expenditure was $1,577 million [1].") == 1.0
     assert answered("The sources do not contain the answer.") == 0.0
+    assert answered("") == 0.0  # a failed request: no answer
+
+
+def test_a_failed_request_scores_zero():
+    """A failed request is scored as no sources and an empty answer: 0.0, so it counts against the agent."""
+    assert [doc_hit([], "3M_2018_10K"), page_hit([], "3M_2018_10K", [60]), mrr([], "3M_2018_10K", [60]),
+            evidence_recall([], "3M_2018_10K", [60]), number_match("", "$1577.00"), answered("")] == [0.0] * 6
+    assert number_match("", "Yes. The company is capital intensive.") is None  # a text answer stays unscored

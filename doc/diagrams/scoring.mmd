@@ -1,7 +1,7 @@
 flowchart TB
     S([Start scoring]) --> I[/FinanceBench questions/] --> P1[Send each question to each agent]
-    P1 --> O[/Answer + sources/] --> P2[Score retrieval: evidence page found?]
-    P2 --> P3[Score the answer: right number?] --> D1[(agent_scores<br/>agent_question_scores)]
+    P1 --> O[/Answer + sources<br/>or a failed request = 0/] --> P2[Score retrieval: evidence page found?]
+    P2 --> P3[Score the answer: right number?] --> D1[(agent_scores<br/>one row per question)]
     D1 --> C{Better than a cheaper agent?}
     C -->|yes| E1([Keep it])
     C -->|no| E2([Use the cheaper agent])

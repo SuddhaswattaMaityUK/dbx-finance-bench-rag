@@ -1,6 +1,6 @@
 flowchart TB
     S([agent.py]) --> P1[Log one MLflow model per method] --> P2[Register it in Unity Catalog]
-    P2 --> P3[Deploy a serving endpoint and Review App] --> D1[(agent_endpoints)] --> E([4 agents ready])
+    P2 --> P3[Deploy a serving endpoint and Review App] --> E([3 agents ready])
 
     classDef startend fill:#e5e7eb,stroke:#374151,color:#111827
     classDef process fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
@@ -9,4 +9,3 @@ flowchart TB
     classDef io fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
     class S,E startend
     class P1,P2,P3 process
-    class D1 data

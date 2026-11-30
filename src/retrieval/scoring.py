@@ -2,6 +2,9 @@
 
 Retrieval: did the sources the agent returns (the parents, best first) cover FinanceBench's evidence pages?
 Answer: does the answer state the number in FinanceBench's answer, allowing for rounding and units?
+
+A request that failed scores as no sources and an empty answer: 0.0 on every score (number_match stays None for a text
+answer), so a failure counts against the agent instead of being left out of its mean.
 """
 
 import re
@@ -81,5 +84,5 @@ def number_match(answer: str, expected_answer: str) -> float | None:
 
 
 def answered(answer: str) -> float:
-    """1.0 when the agent answered, 0.0 when it said the sources do not contain the answer."""
-    return 0.0 if any(phrase in answer.lower() for phrase in NO_ANSWER) else 1.0
+    """1.0 when the agent answered, 0.0 when it said the sources do not contain the answer or gave no answer at all."""
+    return 0.0 if not answer.strip() or any(phrase in answer.lower() for phrase in NO_ANSWER) else 1.0

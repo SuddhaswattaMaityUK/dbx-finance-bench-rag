@@ -7,20 +7,19 @@ Stages 3 and 4, after indexing. Job `retrieval`, schema `finance_bench_ml`.
 ![The job retrieval](../images/ml_flow.png)
 
 ![The job retrieval in Databricks, every task succeeded](../databricks_ui/retrieval_job_run.png)
-<sub>The last run in dev, 2026-11-29: the vector index took 39 min, scoring 58 min (150 questions × 4 agents).</sub>
+<sub>The run in dev on 2026-11-29: the vector index took 39 min, scoring 58 min (150 questions × 4 agents, before `d`
+was retired).</sub>
 
 What the job leaves in `finance_bench_ml`:
-
-<img src="../databricks_ui/ml_schema.png" alt="The schema finance_bench_ml in Catalog Explorer" width="360">
 
 | Asset | What |
 | --- | --- |
 | `financebench_questions`, volume `questions` | the benchmark |
-| `children_index` | the vector index (deleted by teardown after each run) |
-| `agent_endpoints` | each deployment: agent, model version, endpoint |
-| `agent_scores`, `agent_question_scores` | the scores |
-| models `financebench_rag_*` | the four agents |
-| tables `financebench_rag_*_payload` | each endpoint's requests and responses, logged by the deployment |
+| `agent_scores` | the scores: one row per run, agent and question |
+| models `financebench_rag_*` | the three agents (Catalog Explorer also lists each under Functions) |
+| `children_index` | the vector index, only during a run: teardown deletes it |
+
+Everything else is in the MLflow experiment: the traces, with every request, response and error.
 
 ## The agent
 
@@ -32,31 +31,40 @@ Children are searched, their **parents** are read (LangChain's `MultiVectorRetri
 ![An MLflow trace: predict, retrieve, MultiVectorRetriever, format_sources, ChatDatabricks](../databricks_ui/agent_trace.png)
 <sub>A trace on the `c_rerank_children` endpoint: each LangChain step is a span. Retrieval 1.3 s, the LLM 3.8 s.</sub>
 
-## Four agents, one file
+## Three agents, one file
 
-![The four agents](../images/agents.png)
+![The agents, each adding one step](../images/agents.png)
 
 | Agent | Extra cost per question |
 | --- | --- |
 | `a_ann` | – |
 | `b_hybrid` | – |
 | `c_rerank_children` | the Databricks Reranker |
-| `d_rerank_both` | the reranker + **1 LLM call** |
+| ~~`d_rerank_both`~~ retired | the reranker + **1 LLM call** |
+
+**Why `d` was retired.** Its LLM list reranker puts every parent, each a whole section, in one prompt: about 188 s per
+answer against 34 s for `c`. Its endpoint, sent several questions at once, refused 68 of 150 (429, "too many
+concurrent requests"). On the 82 it answered it found the evidence less often than `c` (0.67 against 0.76) and gave
+the right number less often (0.58 against 0.63); only the evidence's rank was better (MRR 0.55 against 0.45).
+`agent.py` keeps the option (`rerank_parents`): [deploy_agents](../../src/retrieval/deploy_agents.ipynb) says how to
+turn it back on.
 
 ## Deployment
 
-![From agent.py to four deployed agents](../images/deployment.png)
+![From agent.py to three deployed agents](../images/deployment.png)
 
 Each agent: a copy of `agent.py` with its own config → a Unity Catalog model in `finance_bench_ml` → a serving
-endpoint (scaled to zero when idle) and a Review App.
+endpoint (scaled to zero when idle) and a Review App. `score_agents` finds each endpoint from its model's
+deployments (`agents.get_deployments`).
 
-![The four agents' models in Unity Catalog](../databricks_ui/registered_models.png)
+![The agents' models in Unity Catalog](../databricks_ui/registered_models.png)
 
 ![Agent versions in the MLflow experiment: v1 and v2 of each agent](../databricks_ui/agent_versions.png)
-<sub>Each run of `deploy_agents` registers a new version of every agent and points its endpoint at it.</sub>
+<sub>2026-11-29, with `d` still deployed. Each run of `deploy_agents` registers a new version of every agent and points its
+endpoint at it.</sub>
 
-![The table agent_endpoints](../databricks_ui/agent_endpoints_table.png)
-<sub>`agent_endpoints`: one row per agent and deployment. `score_agents` scores the latest.</sub>
+`agents.deploy` also turns on a log of every request and response, a `<model>_payload` table per endpoint.
+`deploy_agents` turns it off: the MLflow traces hold the same.
 
 The endpoints are listed under **Legacy** on the Agents page: Databricks now calls agents on Model Serving
 (`agents.deploy`) legacy, in favour of Agent Runtime (Databricks Apps). They are kept here because they scale to zero:
@@ -69,8 +77,8 @@ Experiment `/Shared/financebench_agents`:
 | Where | What |
 | --- | --- |
 | runs `agent_<name>` | the deployed model: code, config, resources |
-| runs `score_<name>` | the scores of one scoring run |
-| Traces | one per question: what was retrieved, what the LLM saw and said |
+| runs `score_<name>` | one scoring run: the scores' means as metrics |
+| Traces | one per question: what was retrieved, what the LLM saw and said, or the error |
 
 ## Evaluation
 
@@ -87,22 +95,43 @@ No LLM judge: [scoring.py](../../src/retrieval/scoring.py), unit-tested.
 | `number_match` | Does the answer state FinanceBench's number? (1% tolerance, units converted) |
 | `answered` | Did the agent answer at all? |
 
-Results: `agent_scores` (one row per agent and run), `agent_question_scores` (one row per question).
+**A failed request scores 0.0** on every score, so it counts against the agent, and it fails the task once the scores
+are written. Questions are sent 4 at a time (what a Small endpoint serves), and a refused one is tried again up to 10
+times.
+
+Results: `agent_scores`, one row per run, agent and question:
+
+| Column | Example |
+| --- | --- |
+| `run_id`, `agent`, `filtered`, `scored_at` | `0d92…`, `c_rerank_children`, true, 2026-11-29 22:17 |
+| `financebench_id`, `question_type`, `doc_name` | `financebench_id_00460`, novel-generated, `BESTBUY_2024Q2_10Q` |
+| `question`, `expected_answer` | Was there any change in the number of Best Buy stores …?, Yes, … 1.32% from 982 stores … to 969 … |
+| `evidence_pages` | [17] |
+| `state` | `OK` (or `ERROR`: the error is in the trace) |
+| `answer` | According to source [1], … 907 Best Buy stores, and … 930 … a decrease of 23 Best Buy stores [1]. |
+| `sources` | `[{BESTBUY_2024Q2_10Q#45, BESTBUY_2024Q2_10Q, 17, 18}, …]`: the parents the LLM read, best first |
+| `seconds` | 222.7 |
+| `doc_hit`, `page_hit`, `mrr`, `evidence_recall`, `number_match`, `answered` | 1.0, 1.0, 1.0, 1.0, **0.0**, 1.0 |
+| `trace_id` | `tr-ec2c…` |
+
+The evidence page was found and ranked first, but the answer gives other store counts than FinanceBench and no 1.32%:
+`number_match` is 0.0.
 
 ![The evaluation runs in MLflow, one per agent](../databricks_ui/evaluation_runs.png)
-<sub>The same scores in the MLflow experiment: `score_<agent>_filtered`, one run per agent.</sub>
-
-![A row of agent_question_scores: the request and the agent's response, with its sources](../databricks_ui/question_scores_row.png)
-<sub>One row of `agent_question_scores`: the request (question and filing) and the response. `custom_outputs.sources`
-lists the parents given to the LLM, best first: the retrieval scores are computed from it.</sub>
+<sub>The scoring runs in the MLflow experiment, 2026-11-29. `d`'s metrics there leave out its 68 failed questions: the
+scoring that counts them as 0.0 came after.</sub>
 
 <details>
-<summary>SQL: the agents side by side</summary>
+<summary>SQL: the agents side by side, latest run</summary>
 
 ```sql
-SELECT agent, filtered, questions, round(page_hit_mean, 3) AS page_hit, round(mrr_mean, 3) AS mrr,
-       round(number_match_mean, 3) AS number_match, scored_at
-FROM workspace.finance_bench_ml.agent_scores ORDER BY scored_at DESC, number_match DESC;
+WITH latest AS (SELECT agent, max_by(run_id, scored_at) AS run_id
+                FROM workspace.finance_bench_ml.agent_scores GROUP BY agent)
+SELECT agent, count(*) AS questions, count_if(state = 'ERROR') AS errors,
+       round(avg(page_hit), 3) AS page_hit, round(avg(mrr), 3) AS mrr, round(avg(number_match), 3) AS number_match,
+       round(percentile(CASE WHEN state = 'OK' THEN seconds END, 0.5), 1) AS median_seconds
+FROM workspace.finance_bench_ml.agent_scores JOIN latest USING (agent, run_id)
+GROUP BY agent ORDER BY number_match DESC;
 ```
 </details>
 
@@ -123,3 +152,5 @@ FROM workspace.finance_bench_ml.agent_scores ORDER BY scored_at DESC, number_mat
 | Llama 3.3 70B | an open, Databricks-hosted model |
 
 What a run cost: `python doc/results/bill.py 2026-11-29` (a day, UTC, list prices; the billing table lags a few hours).
+2026-11-29, with two runs of the job `retrieval`: **$9.25** (44.1 DBUs), of which the SQL warehouse (reading parents) $4.31,
+Vector Search $1.90, the agents' endpoints $1.42 and the job's compute $1.27.

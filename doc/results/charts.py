@@ -7,6 +7,7 @@ Then commit the PNGs. The charts:
     results_pipeline.png  the project in numbers
     results_scores.png    each agent's scores, latest filtered run (one panel per score)
     results_cost.png      each agent's answer score against its median response time
+The scores are the means of agent_scores' rows (one per question): a failed request is in them, as 0.0.
 """
 
 from pathlib import Path
@@ -60,15 +61,26 @@ def pipeline_numbers():
 
 
 def latest_scores() -> dict[str, dict]:
-    """Each agent's latest filtered scoring run: {agent: {score: value, 'questions': n}}. Empty before any run."""
+    """Each agent's latest filtered run: {agent: {score: mean, 'questions', 'errors', 'seconds'}}. Empty before any.
+
+    'seconds' is the median time of the answered questions: a refused request takes no time and says nothing of cost.
+    """
     if not w.tables.exists("workspace.finance_bench_ml.agent_scores").table_exists:
         return {}
-    names = ["questions"] + [s for s, _ in SCORES]
+    names = ["questions", "errors", "seconds"] + [s for s, _ in SCORES]
     rows = query(f"""
-    SELECT agent, {', '.join(names)} FROM (
-      SELECT *, row_number() OVER (PARTITION BY agent ORDER BY scored_at DESC) AS n
-      FROM workspace.finance_bench_ml.agent_scores WHERE filtered) WHERE n = 1""")
+    WITH latest AS (SELECT agent, max_by(run_id, scored_at) AS run_id FROM workspace.finance_bench_ml.agent_scores
+                    WHERE filtered GROUP BY agent)
+    SELECT agent, count(*), count_if(state = 'ERROR'), percentile(CASE WHEN state = 'OK' THEN seconds END, 0.5),
+           {', '.join(f"avg({score[:-len('_mean')]})" for score, _ in SCORES)}
+    FROM workspace.finance_bench_ml.agent_scores JOIN latest USING (agent, run_id) GROUP BY agent""")
     return {r[0]: dict(zip(names, map(float, r[1:]))) for r in rows}
+
+
+def label(agent: str, scores: dict) -> str:
+    """The agent's name, and its failed requests if any: their scores are 0.0."""
+    errors, questions = int(scores[agent]["errors"]), int(scores[agent]["questions"])
+    return f"{agent}\n({errors} of {questions} failed)" if errors else agent
 
 
 def scores_chart(scores: dict):
@@ -76,7 +88,8 @@ def scores_chart(scores: dict):
     fig, axes = plt.subplots(1, len(SCORES), figsize=(14, 3.6), sharey=True)
     for ax, (score, title) in zip(axes, SCORES):
         values = [scores[a][score] for a in agents]
-        bars = ax.barh(agents, values, color=[COLORS[a] for a in agents], height=0.62, edgecolor="white", linewidth=2)
+        bars = ax.barh([label(a, scores) for a in agents], values, color=[COLORS[a] for a in agents], height=0.62,
+                       edgecolor="white", linewidth=2)
         for bar, value in zip(bars, values):  # every bar labelled: some colours are low-contrast on white
             ax.text(value + 0.02, bar.get_y() + bar.get_height() / 2, f"{value:.2f}", va="center", fontsize=11)
         ax.set_xlim(0, 1.15)
@@ -95,19 +108,14 @@ def scores_chart(scores: dict):
 
 
 def cost_chart(scores: dict):
-    rows = query("""
-    WITH latest AS (SELECT agent, max_by(run_id, scored_at) AS run_id FROM workspace.finance_bench_ml.agent_scores
-                    WHERE filtered GROUP BY agent)  -- the two tables share run_id, not their timestamps
-    SELECT q.agent, percentile(cast(q.execution_duration AS double), 0.5) / 1000
-    FROM workspace.finance_bench_ml.agent_question_scores q JOIN latest USING (agent, run_id)
-    GROUP BY q.agent""")
-    seconds = {r[0]: float(r[1]) for r in rows}
-    agents = [a for a in AGENTS if a in seconds and a in scores]
+    agents = [a for a in AGENTS if a in scores]
+    seconds = {a: scores[a]["seconds"] for a in agents}
     fig, ax = plt.subplots(figsize=(8, 4.6))
     for a in agents:
         x, y = seconds[a], scores[a]["number_match_mean"]
         ax.scatter(x, y, s=140, color=COLORS[a], edgecolor="white", linewidth=2, zorder=3)
-        ax.annotate(a, (x, y), xytext=LABEL_OFFSETS.get(a, (10, 6)), textcoords="offset points",
+        ax.annotate(label(a, scores).replace("\n", " "), (x, y), xytext=LABEL_OFFSETS.get(a, (10, 6)),
+                    textcoords="offset points",
                     fontsize=11, color=TEXT)
     ax.set_xlabel("Median seconds per answer, measured under parallel load (lower is cheaper)")
     ax.set_ylabel("Right number in the answer")

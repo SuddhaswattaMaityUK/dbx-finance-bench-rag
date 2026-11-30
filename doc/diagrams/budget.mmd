@@ -1,7 +1,7 @@
 flowchart TB
-    S([Scores for agents c and d]) --> C1{d better than c<br/>by more than<br/>its extra LLM call?}
+    S([Scores for agents c and d<br/>150 questions]) --> C1{d better than c<br/>by more than<br/>its extra LLM call?}
     C1 -->|yes| E1([Keep d: pay for the list reranker])
-    C1 -->|no| E2([Keep c: save one LLM call per question])
+    C1 ==>|"no: 5× slower, lower scores,<br/>68 of 150 failed under load"| E2([Keep c: d retired])
 
     classDef startend fill:#e5e7eb,stroke:#374151,color:#111827
     classDef process fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
