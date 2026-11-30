@@ -65,10 +65,11 @@ turn it back on.
 
 ## Deployment
 
-![From agent.py to five deployed agents](../images/deployment.png)
+![From agent.py to six deployed agents](../images/deployment.png)
 
 Each agent: a copy of `agent.py` with its own config → a Unity Catalog model in `finance_bench_ml` → a **new** serving
-endpoint and Review App, created one at a time (about 7 minutes each, most of it building the container). Teardown
+endpoint and Review App. Each takes about 7 minutes, most of it building the container, so all are started together
+and then waited on: 6 agents in 10.7 minutes on 2026-11-30, where 5 one at a time took about 35. Teardown
 deletes them after scoring: without the index they cannot answer, and updating an endpoint in a later run failed 7
 times in 9 ("Credentials required by served entity … failed to generate"), while every new one worked. `score_agents`
 finds each endpoint from its model's deployments (`agents.get_deployments`).
