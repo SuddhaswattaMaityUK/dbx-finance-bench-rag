@@ -31,7 +31,7 @@ Children are searched, their **parents** are read (LangChain's `MultiVectorRetri
 ![An MLflow trace: predict, retrieve, MultiVectorRetriever, format_sources, ChatDatabricks](../databricks_ui/agent_trace.png)
 <sub>A trace on the `c_rerank_children` endpoint: each LangChain step is a span. Retrieval 1.3 s, the LLM 3.8 s.</sub>
 
-## Five agents, one file
+## Six agents, one file
 
 ![The agents, each adding one step](../images/agents.png)
 
@@ -43,18 +43,34 @@ Children are searched, their **parents** are read (LangChain's `MultiVectorRetri
 | ~~`d_rerank_both`~~ retired | – | the reranker + **1 LLM call** over whole sections |
 | `e_hyde` | an LLM writes a passage as a filing would answer; its embedding is searched | the reranker + 1 short LLM call |
 | `f_multi_query` | an LLM writes 3 search queries; each is searched and reranked, the lists fused (reciprocal rank fusion) | the reranker × 3 + 1 short LLM call |
+| `g_calculator` | as `f`; then the LLM works out every sum with a `calculate` tool (arithmetic only), up to 5 rounds | as `f` + 1 LLM call per round |
 
-**Results** (2026-11-30, from the MLflow experiment):
+**Results** (one run, 2026-11-30, from the MLflow experiment's `score_*_filtered` runs; 0 errors):
 
 | Agent | page_hit | evidence_recall | mrr | right number (52) | answered | median s |
 | --- | --- | --- | --- | --- | --- | --- |
-| `c_rerank_children` | 0.760 | 0.717 | 0.451 | 0.635 | 0.873 | 4.3 |
-| `e_hyde` | 0.820 | 0.774 | 0.461 | 0.712 | 0.893 | 12.4 |
-| `f_multi_query` | **0.887** | **0.834** | 0.439 | **0.712** | **0.927** | 6.5 |
+| `a_ann` | 0.573 | 0.533 | 0.354 | 0.481 | 0.773 | 3.9 |
+| `b_hybrid` | 0.560 | 0.523 | 0.335 | 0.519 | 0.773 | 3.9 |
+| `c_rerank_children` | 0.760 | 0.717 | 0.450 | 0.615 | 0.853 | 4.5 |
+| `e_hyde` | 0.767 | 0.740 | 0.449 | **0.750** | 0.893 | 7.8 |
+| `f_multi_query` | **0.847** | **0.804** | **0.469** | 0.654 | 0.893 | 5.8 |
+| `g_calculator` | 0.833 | 0.791 | 0.451 | 0.692 | **0.933** | 7.4 |
 
 The gain is on the vague questions: "domain-relevant" ones ("Is 3M capital intensive?") found the evidence page for
-60% with `c`, 72% with `e`, 86% with `f`. Multi-query also finds more of the evidence spread over several pages.
+60% with `c`, 68% with `e`, 84% with `f`. Multi-query also finds more of the evidence spread over several pages.
 HyDE keeps the question for the keywords and the Reranker, so an invented number in its passage cannot steer them.
+
+`e`, `f` and `g` search with text an LLM writes, so their scores move from run to run: in the run before, `f` found
+the evidence page for 0.887 and gave the right number for 0.712, `e` for 0.820 and 0.712. One right number is about
+2 points, so `e`'s lead on right numbers here is 5 questions and not settled; `f`'s lead on finding the evidence held
+in both runs.
+
+**The calculator did not help.** `g` uses `f`'s retrieval, then does its sums with a tool. It got 36 of the 52 number
+questions right against `f`'s 34, but on the 36 where both found the evidence page, 26 against 27. The answers they
+differ on are not arithmetic slips: in 4 of the 5, one of them took a different figure from the filing (for example $787.2 million for
+the year-end net receivables of $1,615.9 million), or, once, `f` said it could not find a figure that `g` found. The
+remaining errors are in reading the right line of a table, so the next lever is chunking and table reading, not
+arithmetic.
 
 **Why `d` was retired.** Its LLM list reranker puts every parent, each a whole section, in one prompt: about 188 s per
 answer against 34 s for `c`. Its endpoint, sent several questions at once, refused 68 of 150 (429, "too many
