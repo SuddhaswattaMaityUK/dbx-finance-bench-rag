@@ -23,6 +23,7 @@ OUT = Path(__file__).resolve().parents[1] / "images"
 AGENTS = ["a_ann", "b_hybrid", "c_rerank_children", "d_rerank_both"]  # fixed order: an agent keeps its colour
 COLORS = dict(zip(AGENTS, ["#257de0", "#f47230", "#00b894", "#f2a600"]))  # validated categorical slots 1-4
 TEXT, TEXT_2, GRID = "#191919", "#666666", "#e5e5e5"
+LABEL_OFFSETS = {"b_hybrid": (10, -18)}  # below its dot: b and c sit close together on the cost chart
 SCORES = [("page_hit_mean", "Evidence page found"), ("mrr_mean", "Rank of the evidence (MRR)"),
           ("evidence_recall_mean", "Evidence pages found"), ("number_match_mean", "Right number in the answer")]
 
@@ -95,10 +96,10 @@ def scores_chart(scores: dict):
 
 def cost_chart(scores: dict):
     rows = query("""
-    WITH latest AS (SELECT agent, max(scored_at) AS scored_at FROM workspace.finance_bench_ml.agent_scores
-                    WHERE filtered GROUP BY agent)
+    WITH latest AS (SELECT agent, max_by(run_id, scored_at) AS run_id FROM workspace.finance_bench_ml.agent_scores
+                    WHERE filtered GROUP BY agent)  -- the two tables share run_id, not their timestamps
     SELECT q.agent, percentile(cast(q.execution_duration AS double), 0.5) / 1000
-    FROM workspace.finance_bench_ml.agent_question_scores q JOIN latest USING (agent, scored_at)
+    FROM workspace.finance_bench_ml.agent_question_scores q JOIN latest USING (agent, run_id)
     GROUP BY q.agent""")
     seconds = {r[0]: float(r[1]) for r in rows}
     agents = [a for a in AGENTS if a in seconds and a in scores]
@@ -106,8 +107,9 @@ def cost_chart(scores: dict):
     for a in agents:
         x, y = seconds[a], scores[a]["number_match_mean"]
         ax.scatter(x, y, s=140, color=COLORS[a], edgecolor="white", linewidth=2, zorder=3)
-        ax.annotate(a, (x, y), xytext=(10, 6), textcoords="offset points", fontsize=11, color=TEXT)
-    ax.set_xlabel("Median seconds per answer (lower is cheaper)")
+        ax.annotate(a, (x, y), xytext=LABEL_OFFSETS.get(a, (10, 6)), textcoords="offset points",
+                    fontsize=11, color=TEXT)
+    ax.set_xlabel("Median seconds per answer, measured under parallel load (lower is cheaper)")
     ax.set_ylabel("Right number in the answer")
     ax.set_ylim(0, 1.05)
     ax.set_xlim(0, max(seconds.values()) * 1.3)

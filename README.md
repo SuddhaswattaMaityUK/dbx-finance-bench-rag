@@ -6,7 +6,16 @@ From 368 SEC filings to deployed, scored RAG agents on Databricks, in four stage
 
 ![The project in numbers](doc/images/results_pipeline.png)
 
-Agent scores and cost against quality: added after the first scoring run ([doc/results/charts.py](doc/results/charts.py) draws them from the scoring tables).
+![Scores per agent](doc/images/results_scores.png)
+
+![Quality against cost](doc/images/results_cost.png)
+
+**`c_rerank_children` wins**: the reranker on the children lifts every score for little extra time.
+The list reranker (`d`) only ranks the evidence higher (MRR), at more than twice the time: not worth its LLM call.
+
+<sub>150 FinanceBench questions, each searched in its own filing. Times were measured with the agents answering in
+parallel; `a_ann`'s includes waking its endpoint. The run on 2026-11-29: $2.85 at list price billed so far (the last hour not yet in)
+([doc/results/bill.py](doc/results/bill.py)).</sub>
 
 ## How it works
 
@@ -53,7 +62,7 @@ Every agent gets the same FinanceBench questions. No LLM judge: the scores are p
 | 1. Ingestion | `ingest_financebench` | Run in prod: 368 filings, 53,901 pages, 366 parsed |
 | 2. Indexing | `ingest_financebench` (chunk, embed), `retrieval` (vector index) | Run: 194,638 children embedded and indexed |
 | 3. Retrieval and generation | `retrieval` | 4 agents deployed in dev |
-| 4. Evaluation | `retrieval` | First scoring run in dev: results above when it finishes |
+| 4. Evaluation | `retrieval` | Run in dev: 150 questions × 4 agents, results above |
 
 The vector index is built by the `retrieval` job, not the ingestion one, so its endpoint (billed by the hour) is created and deleted in the same run.
 
@@ -77,3 +86,4 @@ Pushing a branch deploys to `dev`; merging to `master` deploys to `prod` ([doc/s
 | [doc/code_standard.md](doc/code_standard.md) | How the code is written |
 | [doc/diagrams/](doc/diagrams/) | The diagrams' sources; `render.sh` makes the PNGs |
 | [doc/results/charts.py](doc/results/charts.py) | Draws the results charts from the pipeline and scoring tables |
+| [doc/results/bill.py](doc/results/bill.py) | The bill for a day: DBUs and list-price dollars by product, SKU, job and endpoint |

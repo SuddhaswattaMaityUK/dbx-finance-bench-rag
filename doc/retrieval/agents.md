@@ -83,3 +83,5 @@ FROM workspace.finance_bench_ml.agent_scores ORDER BY scored_at DESC, number_mat
 | No LLM judge | no judge call per question |
 | `MAX_QUESTIONS` | a small run (such as 20) before a full one, when testing a change |
 | Llama 3.3 70B | an open, Databricks-hosted model |
+
+What a run cost: `python doc/results/bill.py 2026-11-29` (a day, UTC, list prices; the billing table lags a few hours).
