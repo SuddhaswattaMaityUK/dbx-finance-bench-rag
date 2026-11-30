@@ -85,11 +85,15 @@ GRANT USE SCHEMA, CREATE VOLUME, CREATE TABLE
   ON SCHEMA workspace.finance_bench_bronze TO `<client-id>`;
 GRANT USE SCHEMA, CREATE VOLUME, CREATE TABLE
   ON SCHEMA workspace.finance_bench_silver TO `<client-id>`;
-GRANT USE SCHEMA, CREATE TABLE
+GRANT USE SCHEMA, CREATE VOLUME, CREATE TABLE
   ON SCHEMA workspace.finance_bench_gold TO `<client-id>`;
+-- The ML stage (job retrieval): questions, the vector index, the agents' models and their scores
+CREATE SCHEMA IF NOT EXISTS workspace.finance_bench_ml;
+GRANT USE SCHEMA, CREATE VOLUME, CREATE TABLE, CREATE MODEL
+  ON SCHEMA workspace.finance_bench_ml TO `<client-id>`;
 ```
 
-   Dev and prod write to the same schemas (`finance_bench_bronze`, `finance_bench_silver` and `finance_bench_gold`), so these grants cover both targets. The `download`, `silver_parse` and `gold_chunk` tasks create the schemas on a fresh workspace (`CREATE SCHEMA IF NOT EXISTS`). For that, the service principal also needs `CREATE SCHEMA` on the catalog:
+   Dev and prod write to the same schemas (`finance_bench_bronze`, `finance_bench_silver`, `finance_bench_gold` and `finance_bench_ml`), so these grants cover both targets. The `download`, `silver_parse` and `gold_chunk` tasks create the schemas on a fresh workspace (`CREATE SCHEMA IF NOT EXISTS`). For that, the service principal also needs `CREATE SCHEMA` on the catalog:
 
    ```sql
    GRANT CREATE SCHEMA ON CATALOG workspace TO `<client-id>`;
@@ -97,4 +101,11 @@ GRANT USE SCHEMA, CREATE TABLE
 
    Without these grants the job fails with `PERMISSION_DENIED ... does not have CREATE SCHEMA` or similar. If you change the `CATALOG` or schema constants at the top of the notebooks and [download.py](../src/bronze/download.py), change them here too.
 
-5. Protect `master` (Settings > Branches) so changes only land through pull requests.
+5. **The ML stage** (job `retrieval`) also creates a Vector Search endpoint and serving endpoints for the agents, so the service principal needs to be allowed to create Vector Search endpoints and Model Serving endpoints in the workspace, and to use the SQL warehouse the agents read `gold_parents` through (`CAN USE`). Tables and models it creates belong to it: to read them as yourself, grant your user read access once:
+
+   ```sql
+   GRANT USE SCHEMA, SELECT ON SCHEMA workspace.finance_bench_ml TO `<your user>`;
+   GRANT USE SCHEMA, SELECT ON SCHEMA workspace.finance_bench_gold TO `<your user>`;
+   ```
+
+6. Protect `master` (Settings > Branches) so changes only land through pull requests.

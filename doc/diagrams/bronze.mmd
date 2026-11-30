@@ -1,0 +1,18 @@
+flowchart TB
+    S([Volume pdfs/]) --> P1[Load new PDFs with Auto Loader] --> D1[(bronze_pdfs)]
+    D1 --> C1{PDF already has parts?}
+    C1 -->|yes| E1([Skip: a rerun does nothing])
+    C1 -->|no| C2{More than 50 pages?}
+    C2 -->|yes| P2[Cut into parts of 50 pages] --> D2[(bronze_pdf_parts)]
+    C2 -->|no| D2
+    D2 --> E2([Next: silver])
+
+    classDef startend fill:#e5e7eb,stroke:#374151,color:#111827
+    classDef process fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
+    classDef decision fill:#ffedd5,stroke:#c2410c,color:#431407
+    classDef data fill:#fef3c7,stroke:#b45309,color:#451a03
+    classDef io fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
+    class S,E1,E2 startend
+    class P1,P2 process
+    class C1,C2 decision
+    class D1,D2 data

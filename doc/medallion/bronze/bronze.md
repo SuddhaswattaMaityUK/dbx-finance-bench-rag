@@ -2,15 +2,7 @@
 
 The bronze layer has its own schema (`finance_bench_bronze`, shared by dev and prod) and two tasks of the `ingest_financebench` job. `bronze_pdfs` runs after [part 1, download](../../download/download.md) and loads the PDFs from the volume into the Delta table `bronze_pdfs`, as is. `bronze_split` then cuts the PDFs of more than 50 pages into parts and stores them in `bronze_pdf_parts`. Nothing is parsed or transformed: the parts are still raw bytes. Silver (parsed plain text) and gold (chunked text) come later.
 
-```mermaid
-flowchart TD
-    V[("volume: pdfs/*.pdf<br/>from the download task")] -->|"bronze_pdfs: Auto Loader, binaryFile,<br/>checkpoint, only new files"| B[("bronze_pdfs<br/>whole PDFs as bytes")]
-    B --> T{"bronze_split: does the PDF<br/>already have parts?"}
-    T -- yes --> SK["skip: a rerun does nothing"]
-    T -- no --> R{"More than PART_PAGES pages?"}
-    R -- "yes: cut, one PDF per task,<br/>in parallel" --> P[("bronze_pdf_parts<br/>path, part_no, page_offset, pages, content")]
-    R -- "no: one part, original bytes" --> P
-```
+![Loading and cutting the PDFs](../../images/bronze.png)
 
 The code and a step-by-step explanation are in the notebook [src/bronze/bronze_pdfs.ipynb](../../../src/bronze/bronze_pdfs.ipynb). The task is defined in [resources/ingest_job.yml](../../../resources/ingest_job.yml) and takes no parameters: the names are constants at the top of the notebook.
 
@@ -44,7 +36,9 @@ Silver reads this table, never the whole PDFs. The task `bronze_split` ([src/bro
 
 **Why parts.** The parser throttles (`Request rate limit exceeded`) on long PDFs and a failed page throws away the whole parse. A 155-page filing lost 27 pages whole and came back complete in four parts. A part that fails is retried alone, at most 50 pages, and the 500-page limit of the parser no longer matters.
 
-Only PDFs without parts are cut, so a rerun does nothing. The cutting is a Spark job with one PDF per task, so the PDFs are cut in parallel on the executors and their bytes never pass through the driver. A PDF that cannot be read fails the task.
+Only PDFs without parts are cut, so a rerun does nothing.
+
+**The current data:** 54 PDFs are cut into parts; the other 314 are one part each, some with more than 50 pages (up to 493). They were stored whole by an earlier version of `bronze_split`, and since only PDFs without parts are cut, they were never cut again. They still parse: pages the parser loses to its rate limit are parsed again on the next run. To cut them too, delete their rows from `bronze_pdf_parts` and `silver_parsed` and rerun; their parsing is then paid again. The cutting is a Spark job with one PDF per task, so the PDFs are cut in parallel on the executors and their bytes never pass through the driver. A PDF that cannot be read fails the task.
 
 ## Running it
 

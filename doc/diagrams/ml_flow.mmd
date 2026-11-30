@@ -1,0 +1,14 @@
+flowchart TB
+    S([Run the job retrieval]) --> P1[Load the questions] --> D1[(financebench_questions)]
+    D1 --> P2[Start the Vector Search endpoint<br/>and sync the index] --> D2[(children_index)]
+    D2 --> P3[Deploy one agent per method] --> P4[Score every agent] --> D3[(agent_scores)]
+    D3 --> P5[Delete the index, its endpoint<br/>and the agents' endpoints] --> E([Done: scores in Delta and MLflow])
+
+    classDef startend fill:#e5e7eb,stroke:#374151,color:#111827
+    classDef process fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
+    classDef decision fill:#ffedd5,stroke:#c2410c,color:#431407
+    classDef data fill:#fef3c7,stroke:#b45309,color:#451a03
+    classDef io fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
+    class S,E startend
+    class P1,P2,P3,P4,P5 process
+    class D1,D2,D3 data

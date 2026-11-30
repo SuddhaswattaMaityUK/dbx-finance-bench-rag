@@ -1,133 +1,113 @@
-# dbx-finance-bench-rag
+# FinanceBench RAG Agent
 
-A RAG pipeline on Databricks over the [FinanceBench](https://github.com/patronus-ai/financebench) filings: 368 SEC filings (10-Ks, 10-Qs, 8-Ks), most of them 100 to 300 pages long. The repository is being **rebuilt from the bottom up**. What exists today is the ingestion (getting the PDFs into Delta tables and cutting them into parts) the silver step, parsing the parts with the AI parser (it repairs itself on a rerun), and the gold steps, parent-child chunks and their embeddings. Retrieval comes next, one layer at a time.
+From 368 SEC filings to deployed, scored RAG agents on Databricks, in four stages, tracked in MLflow, on a small budget.
 
-Everything is a Databricks Asset Bundle. Pushing a branch deploys it to `dev`, and merging to `master` deploys it to `prod` (see [doc/setup.md](doc/setup.md#4-cicd-with-github-actions)).
+## Results
 
-## At a glance
+![The project in numbers](doc/images/results_pipeline.png)
 
-```mermaid
-flowchart LR
-    A[FinanceBench PDFs] -->|download| V[(UC volume<br/>pdfs/)]
-    V -->|Auto Loader| B[(bronze_pdfs<br/>raw bytes)]
-    B -->|"split into parts<br/>of 50 pages"| T[("bronze_pdf_parts")]
-    T -->|"ai_parse_document<br/>MERGE"| S[("silver_parsed<br/>parsed elements")]
-    S -->|"change data feed<br/>sections, splitters"| G[("gold_parents<br/>gold_children")]
-    G -->|"ai_query<br/>gte-large-en"| E[("gold_embeddings<br/>a vector per child")]
-    E -.->|next| R["Vector Search, retrieval"]
-```
+![Scores per agent](doc/images/results_scores.png)
 
-| Layer | Task | Output | Status |
-| --- | --- | --- | --- |
-| Download | `download` | PDFs in a Unity Catalog volume | Done |
-| Bronze | `bronze_pdfs`, `bronze_split` | Tables `bronze_pdfs` (raw PDF bytes) and `bronze_pdf_parts` (the PDFs cut into parts of up to 50 pages) | Done |
-| Silver | `silver_parse` | Table `silver_parsed`: the parser's elements (headings, text, tables as HTML, each with its page) for every part, repaired on a rerun when the parser's rate limit lost pages | Run in prod: 368 documents, 637 parts |
-| Gold | `gold_chunk`, `gold_embed` | Tables `gold_parents` (one per section), `gold_children` (pieces of about 2,000 characters, and tables, cut into groups of rows when large) and `gold_embeddings` (each child with its vector) | Run in prod: 366 documents (2 could not be parsed), 193,635 children, all embedded |
-| Retrieval | `questions`, `vector_index`, `deploy_agents`, `score_agents`, `teardown` (job `retrieval`) | In the ML schema: FinanceBench's questions, the Vector Search index `children_index`, one deployed agent per retrieval method, and their scores (`agent_scores`, `agent_question_scores`) | Written, first run in dev |
+![Quality against cost](doc/images/results_cost.png)
 
-The tasks run in this order in the job `ingest_financebench`: `download`, `bronze_pdfs`, `bronze_split`, `silver_parse`, `gold_chunk`, `gold_embed`.
+**`f_multi_query` is the one to use**: rewriting each question into 3 search queries finds the evidence page for 85%
+of questions (76% without), and 84% of the vague "domain-relevant" ones (60% without), for about 1.3 s more per
+answer. The Databricks Reranker on the children (`c`) did most of the rest of the gain over plain vector search.
+**`e_hyde`** gave the most right numbers in this run (75%), but finds the evidence less often and is slower.
+**`g_calculator`** (`f` plus a calculator tool) did not beat `f`: 36 of 52 right numbers against 34, and on the 36
+questions where both found the evidence page, 26 against 27. The remaining errors are reading the wrong figure from the
+filing, not arithmetic. **`d_rerank_both` was retired**: its LLM list reranker took about 5× as long per answer,
+overloaded its endpoint (68 of 150 questions refused) and scored lower than `c` on the questions it answered.
 
-Every task is **safe to rerun**: each one remembers what it has already done and only processes what is new.
+<sub>150 FinanceBench questions, each searched in its own filing; one run, 2026-11-30, `d` from 2026-11-29. A failed
+request scores 0. "Right number": the 52 questions whose answer is a number, against the answer's final figure, so one
+question is about 2 points. `e`, `f` and `g` search with text an LLM writes, so they move a few points from run to run
+(`f`'s page hit was 0.89 in the run before). Times are medians of the answered questions, 4 questions at a time;
+`d`'s run, overloaded, is left off the cost chart. A full run costs a few dollars at list price
+([doc/results/bill.py](doc/results/bill.py)).</sub>
 
-## Repository layout
+## How it works
 
-```
-databricks.yml              bundle: variables and the dev and prod targets
-resources/
-  ingest_job.yml            job ingest_financebench: download, bronze_pdfs, bronze_split, silver_parse, gold_chunk, gold_embed
-  retrieval_job.yml         job retrieval: questions, vector_index, deploy_agents, score_agents, teardown
-src/
-  bronze/                   BRONZE: download.py, bronze_pdfs.ipynb, split_pdfs.ipynb
-                            splitting.py (cut a PDF into parts)
-  silver/                   SILVER: parse_pdfs.ipynb (the AI parser on every part, one notebook)
-  gold/                     GOLD: chunk.ipynb (parent-child chunks with LangChain)
-                            embed.ipynb (a vector per child, with ai_query)
-  retrieval/                ML: questions.ipynb, vector_index.ipynb, deploy_agents.ipynb, score_agents.ipynb, teardown.ipynb
-                            agent.py (the agent, logged to MLflow as code), scoring.py (the scores, plain Python)
-tests/                      test_splitting.py, test_scoring.py (pytest, no Databricks needed)
-doc/                        setup, one page per step
-.github/workflows/          deploy-dev, deploy-prod, test
-```
+<sub>Rounded ends = start or end · rectangle = a step · diamond = a decision · cylinder = stored data · parallelogram = input or output</sub>
 
-## Environments: dev and prod share the schemas
+![The four stages: ingestion, indexing, retrieval and generation, evaluation](doc/images/overview.png)
 
-Dev and prod use the **same** schemas, so there is one set of tables instead of a copy per target. Dev downloads only 28 short PDFs, so a dev run is cheap.
+## 1. Ingestion
 
-| | dev (every push to a branch) | prod (merge to `master`) |
+Bronze and silver. Safe to rerun: pages lost to the parser's rate limit are parsed again.
+
+![Ingestion: from PDFs to parsed elements](doc/images/ingestion.png)
+
+## 2. Indexing
+
+Gold and the vector index. Each child is embedded once; the index reuses the vectors.
+
+![Indexing: from parsed elements to the vector index](doc/images/indexing.png)
+
+![The vector index in Unity Catalog: Delta Sync on gold_embeddings, 1,024 dimensions, 194,638 rows](doc/databricks_ui/vector_index_overview.png)
+<sub>In Databricks: the index `children_index`, synced from `gold_embeddings` when the job triggers it.</sub>
+
+## 3. Retrieval and generation
+
+One agent per retrieval method, each adding one step to the one before, deployed with MLflow.
+
+![The agents, each adding one step](doc/images/agents.png)
+
+![One question through an agent](doc/images/agent.png)
+
+![An MLflow trace of c_rerank_children answering a FinanceBench question](doc/databricks_ui/agent_trace.png)
+<sub>In Databricks: one question's MLflow trace. Each step of the LangChain pipeline is a span: `MultiVectorRetriever`
+1.3 s, the LLM 3.8 s, 5.2 s in all.</sub>
+
+## 4. Evaluation
+
+Every agent gets the same FinanceBench questions. No LLM judge: the scores are plain Python.
+
+![How the agents are scored](doc/images/scoring.png)
+
+![MLflow evaluation runs: one per agent, with its scores](doc/databricks_ui/evaluation_runs.png)
+<sub>In Databricks: the scoring runs in the MLflow experiment `financebench_agents`, one per agent.</sub>
+
+## Budget
+
+![What keeps the costs down](doc/images/costs.png)
+
+![Is the list reranker worth it?](doc/images/budget.png)
+
+## Status
+
+| Stage | Job | Status |
 | --- | --- | --- |
-| Bronze schema | `workspace.finance_bench_bronze` | `workspace.finance_bench_bronze` |
-| Silver schema | `workspace.finance_bench_silver` | `workspace.finance_bench_silver` |
-| Gold schema | `workspace.finance_bench_gold` | `workspace.finance_bench_gold` |
-| ML schema | `workspace.finance_bench_ml` | `workspace.finance_bench_ml` |
-| PDFs | 28 earnings releases (`pdf_match`, `pdf_limit`) | all 368 |
+| 1. Ingestion | `ingest_financebench` | Run in prod: 368 filings, 53,901 pages, 366 parsed |
+| 2. Indexing | `ingest_financebench` (chunk, embed), `retrieval` (vector index) | Run: 194,638 children embedded and indexed |
+| 3. Retrieval and generation | `retrieval` | 6 agents, deployed together for each run (`d_rerank_both` retired) |
+| 4. Evaluation | `retrieval` | Run in dev 2026-11-30: 150 questions × 6 agents, 0 errors, results above |
 
-The schemas are constants in the notebooks, and the dev sample is the bundle variables `pdf_match` and `pdf_limit` in [databricks.yml](databricks.yml). Job names and notebooks are still separate per target (dev jobs are prefixed with `[dev <user>]`).
+![The job retrieval in Databricks: questions, vector_index, deploy_agents, score_agents, teardown, all succeeded](doc/databricks_ui/retrieval_job_run.png)
+<sub>The last run of `retrieval` in dev, 2026-11-29: 1 h 47 min, every task succeeded.</sub>
 
-**What sharing means.** A dev run is a real run: it writes to the real tables. Pushing a branch only deploys, and nothing runs until someone runs a job. So do not run the same job in dev and in prod at the same time: they would parse the same parts twice, and parsing is billed.
-
-## 1. Download
-
-Downloads all FinanceBench PDFs into the volume `/Volumes/workspace/finance_bench_bronze/docs/pdfs/`. Files already in the volume are skipped.
-
-Details: [doc/download/download.md](doc/download/download.md)
-
-## 2. Bronze: raw PDFs
-
-Loads the PDFs, as is, into the Delta table `bronze_pdfs` (`path`, `modificationTime`, `length`, `content`) with Auto Loader. A checkpoint means each run loads only new files. The first run loaded all 368 PDFs. Then every PDF with more than 50 pages is cut into parts of at most 50 pages and stored in `bronze_pdf_parts`, so a part that fails to parse later can be retried alone.
-
-Details: [doc/medallion/bronze/bronze.md](doc/medallion/bronze/bronze.md)
-
-## 3. Silver: the AI parser
-
-Runs `ai_parse_document` on the parts of `bronze_pdf_parts` and saves the parser's output in `silver_parsed`, one row per part, with the document name (`doc_name`, such as `3M_2018_10K`, from the file name). **It repairs itself on a rerun.** The parser does not fail when it cannot convert a page: it leaves the page out and says why in `error_status`. A page lost to the parser's rate limit converts on a second try, so every run parses the parts that are new and the parts whose stored parse lost a page to the rate limit, and writes them with a `MERGE` on `path` and `part_no` (insert a new part, replace a repaired one). The results go to a staging table first, so the parser runs once per part. A part parsed cleanly is never parsed again, and a file the parser cannot convert at all ("Document conversion failed.", such as two of Intel's 8-Ks) is stored with its error and not retried. Change data feed is on, so gold sees the replaced parts. The notebook creates the schema and the table if they do not exist (the catalog must already exist). Its names and settings are constants hardcoded in the notebook's second cell, not job parameters. The notebook is [src/silver/parse_pdfs.ipynb](src/silver/parse_pdfs.ipynb), and it explains each step.
-
-## 4. Gold: parent-child chunks
-
-Cuts the parsed elements into **parents** and **children**. A parent is a section: a new one starts at every title or section header, and it holds the section's text, tables and figure descriptions (page headers, footers and page numbers are dropped). It is what the LLM reads. The children are what is embedded and searched: the section's text cut by LangChain's `RecursiveCharacterTextSplitter` (about 2,000 characters, 200 overlap) in a pandas UDF, plus the tables. A table of up to 4,000 characters (`TABLE_CHUNK_SIZE`) is one child; a bigger one is cut between rows into groups, each repeating the table's header rows, by a small BeautifulSoup UDF (LangChain's HTML splitters either keep a table whole or cut it in the middle of a row). Each child starts with its document and section header and keeps its `parent_id` and pages. It is a stream on silver's change data feed: a run takes the parts that silver inserted or replaced since the last run, chunks their documents again from all their parts (a section can cross parts) and replaces only those documents' rows in `gold_parents` and `gold_children`. The notebook is [src/gold/chunk.ipynb](src/gold/chunk.ipynb).
-
-## 5. Gold: embeddings
-
-Gives every child a vector with `ai_query` on `databricks-gte-large-en` (1,024 numbers) and saves it in `gold_embeddings`: the child's columns and its `embedding`. A table child is embedded without its HTML tags, and the text sent to the model is cut at `MAX_EMBED_CHARS` (16,000) characters; the stored `text` is the child as it is. The vectors are not kept in `gold_children`, because `gold_chunk` replaces a document's children whenever a new part arrives: in their own table, a child is embedded once and again only when its text changes. A run first deletes the vectors whose child is gone or changed (a `MERGE` on `child_id` and `text`), then embeds the children with no vector, 20 documents (`DOCS_PER_BATCH`) per save point. Change data feed is on, so a Vector Search Delta Sync index with self-managed embeddings can sync from it. The notebook is [src/gold/embed.ipynb](src/gold/embed.ipynb).
-
-## 6. Retrieval: the agents and their scores
-
-A separate job, `retrieval`, run by hand. It writes to its own schema, `finance_bench_ml`, and only reads gold.
-
-1. **`questions`** loads FinanceBench's 150 questions into `financebench_questions`.
-2. **`vector_index`** starts (or creates) the Vector Search endpoint `financebench_vs` and syncs (or creates) the index `children_index`: a Delta Sync index on `gold_embeddings` that uses the stored vectors, triggered, so it changes only when this task runs.
-3. **`deploy_agents`** deploys one agent per retrieval method, all from [src/retrieval/agent.py](src/retrieval/agent.py) with different settings: `a_ann` (vector search), `b_hybrid` (vectors plus keywords), `c_rerank_children` (plus the Databricks Reranker on the children), `d_rerank_both` (plus an LLM reranking the parents). An agent searches the children and, with LangChain's `MultiVectorRetriever`, answers from their parents in `gold_parents`, with `databricks-meta-llama-3-3-70b-instruct`. Each is a Unity Catalog model with its own serving endpoint (scaled to zero when idle) and Review App.
-4. **`score_agents`** sends the same questions to every agent's endpoint and scores the responses with [src/retrieval/scoring.py](src/retrieval/scoring.py), no LLM judge: whether the sources cover FinanceBench's evidence pages (`page_hit`, `mrr`, ...) and whether the answer states FinanceBench's number (`number_match`). The scores go to MLflow (`/Shared/financebench_agents`) and to `agent_scores` and `agent_question_scores`.
-5. **`teardown`** stops the Vector Search endpoint, which is billed per hour while it exists. It runs even if an earlier task fails.
+The vector index is built by the `retrieval` job, not the ingestion one, so its endpoint (billed by the hour) is created and deleted in the same run.
 
 ## Run it
 
 ```bash
-databricks bundle deploy -t dev                       # CI does this on every push
-databricks bundle run ingest_financebench -t dev      # download, bronze (load, split), silver (parse), gold (chunk, embed)
-python -m pytest                                      # unit tests, no Databricks needed
+databricks bundle run ingest_financebench -t dev   # ingestion and indexing: parse, chunk, embed
+databricks bundle run retrieval -t dev             # vector index, the agents, their scores, delete the endpoint
+python -m pytest                                   # unit tests
 ```
 
-Every name and setting (`CATALOG`, the schemas, `PART_PAGES`, `PDFS_PER_BATCH`, `CHUNK_SIZE`, ...) is a constant hardcoded at the top of its notebook or script ([doc/code_standard.md](doc/code_standard.md)). To change one, change it there. The only parameters are the dev sample, because dev and prod need different values:
+Pushing a branch deploys to `dev`; merging to `master` deploys to `prod` ([doc/setup.md](doc/setup.md)).
 
-| Bundle variable | Task | Default | Meaning |
-| --- | --- | --- | --- |
-| `pdf_match`, `pdf_limit` | `download` | `.*`, `0` (dev: `EARNINGS`, `28`) | Download only the PDFs whose name matches, and only the first n (0 = all) |
+## More
 
-Failures are not handled: a download, a PDF that cannot be cut or a parse that raises an error makes its task fail. Fix the cause and rerun. The one exception is the parser's rate limit: it does not raise an error, it leaves pages out, and silver parses those parts again on the next run.
-
-- **Rerun or redeploy:** safe. Files already downloaded, loaded, cut or parsed are skipped, and parts that lost pages to the parser's rate limit are parsed again.
-- **Gold rebuild:** drop `gold_parents`, `gold_children` and the volume `checkpoints` in the gold schema, and run. Nothing is parsed again, and a child whose text is the same keeps its vector in `gold_embeddings`.
-- **Re-chunk after a change to the chunking** (with the same columns): delete only the folder `checkpoints/chunk_cdf` in the gold schema's volume, and run. `gold_chunk` reads all of `silver_parsed` again and replaces every document's rows; `gold_embed` deletes the vectors of children that changed and embeds the new ones. If the columns change, drop `gold_parents` and `gold_children` too.
-- **Embed again** (another model, say): drop `gold_embeddings` and run. Every child is embedded again, which is billed.
-- **Silver rebuild:** drop `silver_parsed` and run, then delete the gold folder `checkpoints/chunk_cdf` so gold starts on the new table. This parses every part again, which is billed per page. Bronze is not touched.
-- **Bronze rebuild:** drop the bronze schema and run. The PDFs are downloaded again (free), and the parts are cut again. Deleting only the tables leaves the Auto Loader checkpoint, so nothing would be reloaded.
-
-## More documentation
-
-| Doc | Contents |
+| | |
 | --- | --- |
-| [doc/code_standard.md](doc/code_standard.md) | How code is written here: notebook cell order, constants, no failure handling |
-| [doc/setup.md](doc/setup.md) | CLI install, authentication, deploying the bundle, CI/CD, GitHub secrets, Unity Catalog grants |
-| [doc/download/download.md](doc/download/download.md) | How the PDF download works |
-| [doc/medallion/bronze/bronze.md](doc/medallion/bronze/bronze.md) | The bronze tables, the Auto Loader load and the split |
-| [tests/](tests/) | Unit tests: cutting a PDF into parts |
+| [doc/retrieval/agents.md](doc/retrieval/agents.md) | Retrieval, generation and evaluation: the agents, MLflow, scoring, budget |
+| [doc/pipeline.md](doc/pipeline.md) | Ingestion and indexing: schemas, steps, settings, rebuilds |
+| [doc/setup.md](doc/setup.md) | Install, deploy, CI/CD, grants |
+| [doc/code_standard.md](doc/code_standard.md) | How the code is written |
+| [doc/databricks_ui/](doc/databricks_ui/) | Screenshots of the project in the Databricks UI |
+| [doc/diagrams/](doc/diagrams/) | The diagrams' sources; `render.sh` makes the PNGs |
+| [doc/results/charts.py](doc/results/charts.py) | Draws the results charts from the pipeline and scoring tables |
+| [src/misc/cleanup.ipynb](src/misc/cleanup.ipynb) | Job `cleanup`, run by hand: drops what only the jobs' service principal can (tables, volumes, models) |
+| [doc/results/bill.py](doc/results/bill.py) | The bill for a day: DBUs and list-price dollars by product, SKU, job and endpoint |

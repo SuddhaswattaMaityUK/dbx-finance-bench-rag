@@ -1,0 +1,31 @@
+flowchart TB
+    S([FinanceBench PDFs]) --> I1
+    subgraph ING["1 Ingestion"]
+        I1[Load, split and parse the PDFs] --> I2[(Bronze, Silver)]
+    end
+    subgraph IDX["2 Indexing"]
+        X1[Chunk into parents and children] --> X2[Embed the children once] --> X3[(Vector index)]
+    end
+    subgraph RAG["3 Retrieval and generation"]
+        R1[5 agents: rewrite the question, search,<br/>read the parents, answer]
+    end
+    subgraph EVAL["4 Evaluation"]
+        E1[Score every agent] --> C{Worth its cost?}
+    end
+    I2 --> X1
+    X3 --> R1
+    Q[/FinanceBench questions/] --> R1
+    R1 --> E1
+    C -->|yes| K([Keep the agent])
+    C -->|no| L([Use a cheaper agent])
+
+    classDef startend fill:#e5e7eb,stroke:#374151,color:#111827
+    classDef process fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
+    classDef decision fill:#ffedd5,stroke:#c2410c,color:#431407
+    classDef data fill:#fef3c7,stroke:#b45309,color:#451a03
+    classDef io fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
+    class S,K,L startend
+    class I1,X1,X2,R1,E1 process
+    class C decision
+    class I2,X3 data
+    class Q io

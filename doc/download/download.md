@@ -7,18 +7,7 @@ This is the first task, `download`, of the `ingest_financebench` job. The next t
 
 ## Flow
 
-```mermaid
-flowchart LR
-    G["GitHub: patronus-ai/financebench<br/>pdfs/ folder"] -->|"one API call: list the PDFs"| L["List of 368 PDFs"]
-    L -->|"--match and --limit<br/>(dev: a small sample)"| F["PDFs to fetch"]
-    F --> E{"Already in the volume<br/>and not empty?"}
-    E -- yes --> SK["skip"]
-    E -- no --> D["download"]
-    D -- ok --> V[("volume<br/>/Volumes/workspace/finance_bench_bronze/docs/pdfs/")]
-    D -- failed --> FL["the task fails"]
-    SK --> V
-    V -.->|next task| B[bronze_pdfs]
-```
+![The download](../images/download.png)
 
 ## What it does
 

@@ -1,0 +1,14 @@
+flowchart LR
+    S([Run the job retrieval]) --> P1[Start the Vector Search endpoint] --> P2[Deploy and score the agents]
+    P2 --> P3[Delete the endpoints, even after a failure] --> E([Nothing billed by the hour])
+    P2 -.- N1[/Agents exist only during a run/]
+    P2 -.- N2[/Vectors reused, never embedded twice/]
+
+    classDef startend fill:#e5e7eb,stroke:#374151,color:#111827
+    classDef process fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
+    classDef decision fill:#ffedd5,stroke:#c2410c,color:#431407
+    classDef data fill:#fef3c7,stroke:#b45309,color:#451a03
+    classDef io fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
+    class S,E startend
+    class P1,P2,P3 process
+    class N1,N2 io

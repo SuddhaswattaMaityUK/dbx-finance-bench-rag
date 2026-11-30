@@ -1,0 +1,17 @@
+flowchart TB
+    S([FinanceBench PDFs]) --> P1[Download] --> P2[Load the raw PDFs] --> D1[(bronze_pdfs)]
+    D1 --> P3[Cut into parts of 50 pages] --> D2[(bronze_pdf_parts)]
+    D2 --> P4[Parse with ai_parse_document] --> C1{Pages lost to the<br/>rate limit?}
+    C1 -->|yes: parse again on the next run| P4
+    C1 -->|no| D3[(silver_parsed)]
+    D3 --> E([Ready for indexing])
+
+    classDef startend fill:#e5e7eb,stroke:#374151,color:#111827
+    classDef process fill:#dbeafe,stroke:#1d4ed8,color:#0b1b3f
+    classDef decision fill:#ffedd5,stroke:#c2410c,color:#431407
+    classDef data fill:#fef3c7,stroke:#b45309,color:#451a03
+    classDef io fill:#f3e8ff,stroke:#7e22ce,color:#2e1065
+    class S,E startend
+    class P1,P2,P3,P4 process
+    class C1 decision
+    class D1,D2,D3 data
