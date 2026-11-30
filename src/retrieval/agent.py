@@ -60,6 +60,10 @@ WAREHOUSE_ID = config.get("warehouse_id")  # the SQL warehouse ParentStore reads
 CHILD_COLUMNS = ["child_id", "parent_id", "doc_name", "kind", "text", "page_start", "page_end"]
 SYSTEM_PROMPT = """You answer questions about SEC filings using only the sources given.
 Cite each fact as [n], the number of its source. Give numbers with their units and period, as in the source.
+When the answer must be calculated (a ratio, margin, change, growth rate or average), find each input in the sources,
+show the calculation on one line, and work it out: do not stop at the inputs.
+When the question asks whether something changed, give the change as a number and as a percentage.
+End with one sentence that states the final answer: the figure with its unit, rounded as the question asks.
 If the sources do not contain the answer, say so instead of guessing."""
 PROMPT = ChatPromptTemplate.from_messages([
     ("system", SYSTEM_PROMPT),
