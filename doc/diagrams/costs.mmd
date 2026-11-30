@@ -1,7 +1,7 @@
 flowchart LR
     S([Run the job retrieval]) --> P1[Start the Vector Search endpoint] --> P2[Deploy and score the agents]
-    P2 --> P3[Delete the endpoint, even after a failure] --> E([Nothing billed by the hour])
-    P2 -.- N1[/Agents scale to zero when idle/]
+    P2 --> P3[Delete the endpoints, even after a failure] --> E([Nothing billed by the hour])
+    P2 -.- N1[/Agents exist only during a run/]
     P2 -.- N2[/Vectors reused, never embedded twice/]
 
     classDef startend fill:#e5e7eb,stroke:#374151,color:#111827

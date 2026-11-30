@@ -24,7 +24,7 @@ OUT = Path(__file__).resolve().parents[1] / "images"
 AGENTS = ["a_ann", "b_hybrid", "c_rerank_children", "d_rerank_both", "e_hyde", "f_multi_query"]  # an agent keeps
 COLORS = dict(zip(AGENTS, ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]))  # its validated slot
 TEXT, TEXT_2, GRID = "#191919", "#666666", "#e5e5e5"
-LABEL_OFFSETS = {"b_hybrid": (10, -18)}  # below its dot: b and c sit close together on the cost chart
+LABEL_OFFSETS = {"b_hybrid": (10, -18), "a_ann": (-12, 10), "e_hyde": (10, -18)}  # apart from close neighbours
 SCORES = [("page_hit_mean", "Evidence page found"), ("mrr_mean", "Rank of the evidence (MRR)"),
           ("evidence_recall_mean", "Evidence pages found"), ("number_match_mean", "Right number in the answer")]
 
@@ -108,15 +108,15 @@ def scores_chart(scores: dict):
 
 
 def cost_chart(scores: dict):
-    agents = [a for a in AGENTS if a in scores]
+    """Agents whose run had no failed request: a run with failures was overloaded, so its times compare with none."""
+    agents = [a for a in AGENTS if a in scores and not scores[a]["errors"]]
     seconds = {a: scores[a]["seconds"] for a in agents}
     fig, ax = plt.subplots(figsize=(8, 4.6))
     for a in agents:
         x, y = seconds[a], scores[a]["number_match_mean"]
         ax.scatter(x, y, s=140, color=COLORS[a], edgecolor="white", linewidth=2, zorder=3)
-        ax.annotate(label(a, scores).replace("\n", " "), (x, y), xytext=LABEL_OFFSETS.get(a, (10, 6)),
-                    textcoords="offset points",
-                    fontsize=11, color=TEXT)
+        ax.annotate(a, (x, y), xytext=LABEL_OFFSETS.get(a, (10, 6)), textcoords="offset points", fontsize=11,
+                    color=TEXT, ha="right" if LABEL_OFFSETS.get(a, (10, 6))[0] < 0 else "left")
     ax.set_xlabel("Median seconds per answer, measured under parallel load (lower is cheaper)")
     ax.set_ylabel("Right number in the answer")
     ax.set_ylim(0, 1.05)

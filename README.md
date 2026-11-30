@@ -10,13 +10,16 @@ From 368 SEC filings to deployed, scored RAG agents on Databricks, in four stage
 
 ![Quality against cost](doc/images/results_cost.png)
 
-**`c_rerank_children` wins**: the reranker on the children lifts every score for little extra time.
+**`f_multi_query` wins**: rewriting each question into 3 search queries finds the evidence page for 89% of questions
+(76% without) and gives the right number for 71% of number questions (63% without), for about 2 s more per answer.
+The Databricks Reranker on the children (`c`) did most of the rest. **`e_hyde`** helps too, but less and slower.
 **`d_rerank_both` was retired**: its LLM list reranker took about 5× as long per answer, overloaded its endpoint (68 of
 150 questions refused) and, even on the questions it answered, scored lower than `c` except on the evidence's rank.
 
-<sub>150 FinanceBench questions, each searched in its own filing. A failed request scores 0. Times are medians of the
-answered questions, measured with the agents answering in parallel; `a_ann`'s includes waking its endpoint.
-2026-11-29, two runs of the job: $9.25 at list price ([doc/results/bill.py](doc/results/bill.py)).</sub>
+<sub>150 FinanceBench questions, each searched in its own filing; run of 2026-11-30, `d` from 2026-11-29. A failed
+request scores 0. "Right number": the 52 questions whose answer is a number, against the answer's final figure.
+Times are medians of the answered questions, 4 questions at a time; `d`'s run, overloaded, is left off the cost chart.
+A full run costs a few dollars at list price ([doc/results/bill.py](doc/results/bill.py)).</sub>
 
 ## How it works
 
@@ -72,8 +75,8 @@ Every agent gets the same FinanceBench questions. No LLM judge: the scores are p
 | --- | --- | --- |
 | 1. Ingestion | `ingest_financebench` | Run in prod: 368 filings, 53,901 pages, 366 parsed |
 | 2. Indexing | `ingest_financebench` (chunk, embed), `retrieval` (vector index) | Run: 194,638 children embedded and indexed |
-| 3. Retrieval and generation | `retrieval` | 3 agents deployed in dev (`d_rerank_both` retired) |
-| 4. Evaluation | `retrieval` | Run in dev: 150 questions × 4 agents, results above |
+| 3. Retrieval and generation | `retrieval` | 5 agents, deployed for each run (`d_rerank_both` retired) |
+| 4. Evaluation | `retrieval` | Run in dev 2026-11-30: 150 questions × 5 agents, 0 errors, results above |
 
 ![The job retrieval in Databricks: questions, vector_index, deploy_agents, score_agents, teardown, all succeeded](doc/databricks_ui/retrieval_job_run.png)
 <sub>The last run of `retrieval` in dev, 2026-11-29: 1 h 47 min, every task succeeded.</sub>

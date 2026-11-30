@@ -7,7 +7,7 @@ flowchart TB
         X1[Chunk into parents and children] --> X2[Embed the children once] --> X3[(Vector index)]
     end
     subgraph RAG["3 Retrieval and generation"]
-        R1[4 agents: search, read the parents, answer]
+        R1[5 agents: rewrite the question, search,<br/>read the parents, answer]
     end
     subgraph EVAL["4 Evaluation"]
         E1[Score every agent] --> C{Worth its cost?}

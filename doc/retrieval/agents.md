@@ -16,7 +16,7 @@ What the job leaves in `finance_bench_ml`:
 | --- | --- |
 | `financebench_questions`, volume `questions` | the benchmark |
 | `agent_scores` | the scores: one row per run, agent and question |
-| models `financebench_rag_*` | the three agents (Catalog Explorer also lists each under Functions) |
+| models `financebench_rag_*` | the agents (Catalog Explorer also lists each under Functions) |
 | `children_index` | the vector index, only during a run: teardown deletes it |
 
 Everything else is in the MLflow experiment: the traces, with every request, response and error.
@@ -31,16 +31,30 @@ Children are searched, their **parents** are read (LangChain's `MultiVectorRetri
 ![An MLflow trace: predict, retrieve, MultiVectorRetriever, format_sources, ChatDatabricks](../databricks_ui/agent_trace.png)
 <sub>A trace on the `c_rerank_children` endpoint: each LangChain step is a span. Retrieval 1.3 s, the LLM 3.8 s.</sub>
 
-## Three agents, one file
+## Five agents, one file
 
 ![The agents, each adding one step](../images/agents.png)
 
-| Agent | Extra cost per question |
-| --- | --- |
-| `a_ann` | – |
-| `b_hybrid` | – |
-| `c_rerank_children` | the Databricks Reranker |
-| ~~`d_rerank_both`~~ retired | the reranker + **1 LLM call** |
+| Agent | Before the search (stage 0) | Extra cost per question |
+| --- | --- | --- |
+| `a_ann` | – | – |
+| `b_hybrid` | – | – |
+| `c_rerank_children` | – | the Databricks Reranker |
+| ~~`d_rerank_both`~~ retired | – | the reranker + **1 LLM call** over whole sections |
+| `e_hyde` | an LLM writes a passage as a filing would answer; its embedding is searched | the reranker + 1 short LLM call |
+| `f_multi_query` | an LLM writes 3 search queries; each is searched and reranked, the lists fused (reciprocal rank fusion) | the reranker × 3 + 1 short LLM call |
+
+**Results** (2026-11-30, from the MLflow experiment):
+
+| Agent | page_hit | evidence_recall | mrr | right number (52) | answered | median s |
+| --- | --- | --- | --- | --- | --- | --- |
+| `c_rerank_children` | 0.760 | 0.717 | 0.451 | 0.635 | 0.873 | 4.3 |
+| `e_hyde` | 0.820 | 0.774 | 0.461 | 0.712 | 0.893 | 12.4 |
+| `f_multi_query` | **0.887** | **0.834** | 0.439 | **0.712** | **0.927** | 6.5 |
+
+The gain is on the vague questions: "domain-relevant" ones ("Is 3M capital intensive?") found the evidence page for
+60% with `c`, 72% with `e`, 86% with `f`. Multi-query also finds more of the evidence spread over several pages.
+HyDE keeps the question for the keywords and the Reranker, so an invented number in its passage cannot steer them.
 
 **Why `d` was retired.** Its LLM list reranker puts every parent, each a whole section, in one prompt: about 188 s per
 answer against 34 s for `c`. Its endpoint, sent several questions at once, refused 68 of 150 (429, "too many
@@ -51,11 +65,13 @@ turn it back on.
 
 ## Deployment
 
-![From agent.py to three deployed agents](../images/deployment.png)
+![From agent.py to five deployed agents](../images/deployment.png)
 
-Each agent: a copy of `agent.py` with its own config → a Unity Catalog model in `finance_bench_ml` → a serving
-endpoint (scaled to zero when idle) and a Review App. `score_agents` finds each endpoint from its model's
-deployments (`agents.get_deployments`).
+Each agent: a copy of `agent.py` with its own config → a Unity Catalog model in `finance_bench_ml` → a **new** serving
+endpoint and Review App, created one at a time (about 7 minutes each, most of it building the container). Teardown
+deletes them after scoring: without the index they cannot answer, and updating an endpoint in a later run failed 7
+times in 9 ("Credentials required by served entity … failed to generate"), while every new one worked. `score_agents`
+finds each endpoint from its model's deployments (`agents.get_deployments`).
 
 ![The agents' models in Unity Catalog](../databricks_ui/registered_models.png)
 
@@ -64,11 +80,11 @@ deployments (`agents.get_deployments`).
 endpoint at it.</sub>
 
 `agents.deploy` also turns on a log of every request and response, a `<model>_payload` table per endpoint.
-`deploy_agents` turns it off: the MLflow traces hold the same.
+`deploy_agents` turns it off and teardown drops the tables: the MLflow traces hold the same.
 
 The endpoints are listed under **Legacy** on the Agents page: Databricks now calls agents on Model Serving
-(`agents.deploy`) legacy, in favour of Agent Runtime (Databricks Apps). They are kept here because they scale to zero:
-an app is billed while it runs.
+(`agents.deploy`) legacy, in favour of Agent Runtime (Databricks Apps). They are kept here because an endpoint costs
+nothing once deleted and little while it serves a run; an app is billed while it runs.
 
 ## MLflow
 
@@ -146,7 +162,7 @@ GROUP BY agent ORDER BY number_match DESC;
 | Embed once | vectors reused by the index; no embedding to rebuild it |
 | Triggered index | no sync pipeline between runs |
 | Teardown | the Vector Search endpoint and index are deleted after every run, and rebuilt from the stored vectors on the next |
-| Scale to zero | idle agents cost nothing |
+| Agents per run | their endpoints exist only while a run needs them, then are deleted |
 | No LLM judge | no judge call per question |
 | `MAX_QUESTIONS` | a small run (such as 20) before a full one, when testing a change |
 | Llama 3.3 70B | an open, Databricks-hosted model |
