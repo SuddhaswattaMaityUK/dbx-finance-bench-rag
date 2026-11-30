@@ -14,9 +14,9 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-from databricks.sdk import WorkspaceClient  # noqa: E402
-from databricks.sdk.service.sql import StatementState  # noqa: E402
+import matplotlib.pyplot as plt
+from databricks.sdk import WorkspaceClient
+from databricks.sdk.service.sql import StatementState
 
 WAREHOUSE_ID = "e0a76349473c22b9"  # Serverless Starter Warehouse
 OUT = Path(__file__).resolve().parents[1] / "images"
