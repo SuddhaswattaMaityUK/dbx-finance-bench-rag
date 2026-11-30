@@ -50,6 +50,10 @@ Cuts the parsed elements into **parents** and **children**. A parent is a sectio
 
 Gives every child a vector with `ai_query` on `databricks-gte-large-en` (1,024 numbers) and saves it in `gold_embeddings`: the child's columns and its `embedding`. A table child is embedded without its HTML tags, and the text sent to the model is cut at `MAX_EMBED_CHARS` (16,000) characters; the stored `text` is the child as it is. The vectors are not kept in `gold_children`, because `gold_chunk` replaces a document's children whenever a new part arrives: in their own table, a child is embedded once and again only when its text changes. A run first deletes the vectors whose child is gone or changed (a `MERGE` on `child_id` and `text`), then embeds the children with no vector, 20 documents (`DOCS_PER_BATCH`) per save point. Change data feed is on, so a Vector Search Delta Sync index with self-managed embeddings can sync from it. The notebook is [src/gold/embed.ipynb](../src/gold/embed.ipynb).
 
+![The vector index's rows: child_id, parent_id, doc_name, kind, text, pages, embedding](databricks_ui/vector_index_sample.png)
+<sub>The index `children_index` (built by the `retrieval` job): each child with its `parent_id`, `kind` (text or table), pages
+and 1,024-number `embedding`. The children of one parent share its `parent_id`, such as `3M_2015_10K#107`.</sub>
+
 ## Settings, failures and rebuilds
 
 Every name and setting (`CATALOG`, the schemas, `PART_PAGES`, `PDFS_PER_BATCH`, `CHUNK_SIZE`, ...) is a constant hardcoded at the top of its notebook or script ([doc/code_standard.md](code_standard.md)). To change one, change it there. The only parameters are the dev sample, because dev and prod need different values:

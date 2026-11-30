@@ -35,6 +35,9 @@ Gold and the vector index. Each child is embedded once; the index reuses the vec
 
 ![Indexing: from parsed elements to the vector index](doc/images/indexing.png)
 
+![The vector index in Unity Catalog: Delta Sync on gold_embeddings, 1,024 dimensions, 194,638 rows](doc/databricks_ui/vector_index_overview.png)
+<sub>In Databricks: the index `children_index`, synced from `gold_embeddings` when the job triggers it.</sub>
+
 ## 3. Retrieval and generation
 
 One agent per retrieval method, each adding one step to the one before, deployed with MLflow.
@@ -43,11 +46,18 @@ One agent per retrieval method, each adding one step to the one before, deployed
 
 ![One question through an agent](doc/images/agent.png)
 
+![An MLflow trace of c_rerank_children answering a FinanceBench question](doc/databricks_ui/agent_trace.png)
+<sub>In Databricks: one question's MLflow trace. Each step of the LangChain pipeline is a span: `MultiVectorRetriever`
+1.3 s, the LLM 3.8 s, 5.2 s in all.</sub>
+
 ## 4. Evaluation
 
 Every agent gets the same FinanceBench questions. No LLM judge: the scores are plain Python.
 
 ![How the agents are scored](doc/images/scoring.png)
+
+![MLflow evaluation runs: one per agent, with its scores](doc/databricks_ui/evaluation_runs.png)
+<sub>In Databricks: the scoring runs in the MLflow experiment `financebench_agents`, one per agent.</sub>
 
 ## Budget
 
@@ -63,6 +73,9 @@ Every agent gets the same FinanceBench questions. No LLM judge: the scores are p
 | 2. Indexing | `ingest_financebench` (chunk, embed), `retrieval` (vector index) | Run: 194,638 children embedded and indexed |
 | 3. Retrieval and generation | `retrieval` | 4 agents deployed in dev |
 | 4. Evaluation | `retrieval` | Run in dev: 150 questions × 4 agents, results above |
+
+![The job retrieval in Databricks: questions, vector_index, deploy_agents, score_agents, teardown, all succeeded](doc/databricks_ui/retrieval_job_run.png)
+<sub>The last run of `retrieval` in dev, 2026-11-29: 1 h 47 min, every task succeeded.</sub>
 
 The vector index is built by the `retrieval` job, not the ingestion one, so its endpoint (billed by the hour) is created and deleted in the same run.
 
@@ -84,6 +97,7 @@ Pushing a branch deploys to `dev`; merging to `master` deploys to `prod` ([doc/s
 | [doc/pipeline.md](doc/pipeline.md) | Ingestion and indexing: schemas, steps, settings, rebuilds |
 | [doc/setup.md](doc/setup.md) | Install, deploy, CI/CD, grants |
 | [doc/code_standard.md](doc/code_standard.md) | How the code is written |
+| [doc/databricks_ui/](doc/databricks_ui/) | Screenshots of the project in the Databricks UI |
 | [doc/diagrams/](doc/diagrams/) | The diagrams' sources; `render.sh` makes the PNGs |
 | [doc/results/charts.py](doc/results/charts.py) | Draws the results charts from the pipeline and scoring tables |
 | [doc/results/bill.py](doc/results/bill.py) | The bill for a day: DBUs and list-price dollars by product, SKU, job and endpoint |

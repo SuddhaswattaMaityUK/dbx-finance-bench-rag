@@ -6,12 +6,31 @@ Stages 3 and 4, after indexing. Job `retrieval`, schema `finance_bench_ml`.
 
 ![The job retrieval](../images/ml_flow.png)
 
+![The job retrieval in Databricks, every task succeeded](../databricks_ui/retrieval_job_run.png)
+<sub>The last run in dev, 2026-11-29: the vector index took 39 min, scoring 58 min (150 questions × 4 agents).</sub>
+
+What the job leaves in `finance_bench_ml`:
+
+<img src="../databricks_ui/ml_schema.png" alt="The schema finance_bench_ml in Catalog Explorer" width="360">
+
+| Asset | What |
+| --- | --- |
+| `financebench_questions`, volume `questions` | the benchmark |
+| `children_index` | the vector index (deleted by teardown after each run) |
+| `agent_endpoints` | each deployment: agent, model version, endpoint |
+| `agent_scores`, `agent_question_scores` | the scores |
+| models `financebench_rag_*` | the four agents |
+| tables `financebench_rag_*_payload` | each endpoint's requests and responses, logged by the deployment |
+
 ## The agent
 
 ![One question through an agent](../images/agent.png)
 
 One file, [src/retrieval/agent.py](../../src/retrieval/agent.py): an MLflow `ResponsesAgent`, one LangChain pipeline.
 Children are searched, their **parents** are read (LangChain's `MultiVectorRetriever`), the LLM answers and cites them.
+
+![An MLflow trace: predict, retrieve, MultiVectorRetriever, format_sources, ChatDatabricks](../databricks_ui/agent_trace.png)
+<sub>A trace on the `c_rerank_children` endpoint: each LangChain step is a span. Retrieval 1.3 s, the LLM 3.8 s.</sub>
 
 ## Four agents, one file
 
@@ -30,6 +49,18 @@ Children are searched, their **parents** are read (LangChain's `MultiVectorRetri
 
 Each agent: a copy of `agent.py` with its own config → a Unity Catalog model in `finance_bench_ml` → a serving
 endpoint (scaled to zero when idle) and a Review App.
+
+![The four agents' models in Unity Catalog](../databricks_ui/registered_models.png)
+
+![Agent versions in the MLflow experiment: v1 and v2 of each agent](../databricks_ui/agent_versions.png)
+<sub>Each run of `deploy_agents` registers a new version of every agent and points its endpoint at it.</sub>
+
+![The table agent_endpoints](../databricks_ui/agent_endpoints_table.png)
+<sub>`agent_endpoints`: one row per agent and deployment. `score_agents` scores the latest.</sub>
+
+The endpoints are listed under **Legacy** on the Agents page: Databricks now calls agents on Model Serving
+(`agents.deploy`) legacy, in favour of Agent Runtime (Databricks Apps). They are kept here because they scale to zero:
+an app is billed while it runs.
 
 ## MLflow
 
@@ -57,6 +88,13 @@ No LLM judge: [scoring.py](../../src/retrieval/scoring.py), unit-tested.
 | `answered` | Did the agent answer at all? |
 
 Results: `agent_scores` (one row per agent and run), `agent_question_scores` (one row per question).
+
+![The evaluation runs in MLflow, one per agent](../databricks_ui/evaluation_runs.png)
+<sub>The same scores in the MLflow experiment: `score_<agent>_filtered`, one run per agent.</sub>
+
+![A row of agent_question_scores: the request and the agent's response, with its sources](../databricks_ui/question_scores_row.png)
+<sub>One row of `agent_question_scores`: the request (question and filing) and the response. `custom_outputs.sources`
+lists the parents given to the LLM, best first: the retrieval scores are computed from it.</sub>
 
 <details>
 <summary>SQL: the agents side by side</summary>
