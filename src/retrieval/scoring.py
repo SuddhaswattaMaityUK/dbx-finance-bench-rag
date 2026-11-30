@@ -1,7 +1,9 @@
 """The FinanceBench scores of an agent's answer: plain Python, no LLM, unit-tested in tests/test_scoring.py.
 
 Retrieval: did the sources the agent returns (the parents, best first) cover FinanceBench's evidence pages?
-Answer: does the answer state the number in FinanceBench's answer, allowing for rounding and units?
+Answer: when FinanceBench's answer is a number (such as "$1577.00" or "24.26%"), is it the answer's final figure,
+allowing for rounding and units? A prose answer ("Yes, a decline of 1.32% from 982 stores …") is not scored: its first
+number is often an input or a year, not the answer, and judging prose needs a reader.
 
 A request that failed scores as no sources and an empty answer: 0.0 on every score (number_match stays None for a text
 answer), so a failure counts against the agent instead of being left out of its mean.
@@ -14,6 +16,10 @@ SCALES = {"trillion": 1e12, "billion": 1e9, "bn": 1e9, "million": 1e6, "mm": 1e6
 NUMBER = re.compile(r"(\()?(-)?\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(%|percent|trillion|billion|bn|million|mm|thousand)?",
                     re.IGNORECASE)
 CITATION = re.compile(r"\[\d+(?:,\s*\d+)*\]")  # [1], [2, 3]: the agent's source markers, not numbers
+FIGURE = re.compile(  # an answer that is only a number: "$1577.00", "24.26%", "-$5053 million"
+    r"^\s*[-(]?\s*\$?\s*-?\s*[\d,]*\.?\d+\s*(%|percent|trillion|billion|bn|million|mm|thousand)?\s*\)?\.?\s*$",
+    re.IGNORECASE)
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")  # a full stop then a space, or a line break: not 6.25
 NO_ANSWER = ("do not contain", "does not contain", "not in the sources")  # how the system prompt says "I don't know"
 
 
@@ -72,15 +78,23 @@ def same_number(expected: tuple[float, bool], got: tuple[float, bool]) -> bool:
     return any(close(e, g * f) for f in factors)
 
 
-def number_match(answer: str, expected_answer: str) -> float | None:
-    """1.0 when the answer states the first number of the expected answer, 0.0 when not, None when it has none.
+def final_numbers(answer: str) -> list[tuple[float, bool]]:
+    """The numbers of the answer's last sentence that has any: its final figure, not the inputs of a calculation."""
+    with_numbers = [numbers(sentence) for sentence in SENTENCE_END.split(answer.strip())]
+    return next((found for found in reversed(with_numbers) if found), [])
 
-    None (a text answer such as yes/no) is not a score: MLflow leaves it out of the mean.
+
+def number_match(answer: str, expected_answer: str) -> float | None:
+    """1.0 when the answer's final figure is the expected answer's number, 0.0 when not, None when the expected answer
+    is not a number.
+
+    Only the last sentence with a number counts: an answer that lists every input of a calculation, or several
+    candidates, does not pass on one of them. None (a prose answer) is not a score: MLflow leaves it out of the mean.
     """
-    expected = numbers(expected_answer)
-    if not expected:
+    if not FIGURE.match(expected_answer):
         return None
-    return float(any(same_number(expected[0], got) for got in numbers(answer)))
+    expected = numbers(expected_answer)[0]
+    return float(any(same_number(expected, got) for got in final_numbers(answer)))
 
 
 def answered(answer: str) -> float:

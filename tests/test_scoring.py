@@ -35,7 +35,13 @@ def test_retrieval_scores():
     ("Net loss was $(5,053) million [1].", "-$5053 million", 1.0),  # negative in parentheses
     ("Dividends grew 4% [3].", "0.04", 1.0),  # a percentage against a fraction
     ("The sources do not contain the answer [1].", "$1577.00", 0.0),  # [1] is a citation, not a number
-    ("Yes, it is capital intensive [1].", "Yes. The company is capital intensive.", None),  # not scored
+    ("Yes, it is capital intensive [1].", "Yes. The company is capital intensive.", None),  # prose: not scored
+    # only the final figure counts, not the inputs of the calculation
+    ("Capex was $1,577 million in 2018 and $1,373 million in 2017 [1]. The change was 14.9%.", "$1577.00", 0.0),
+    ("COGS was $16,830 million [7] and average inventory $2,694 million [1].\nTurnover = 16,830 / 2,694 = 6.25.\n"
+     "The inventory turnover ratio for FY2019 is 6.25.", "6.25", 1.0),
+    # a prose answer is not scored: its first number (982) is an input, not the answer
+    ("The number of stores fell by 1.32% [1].", "Yes, a decline of 1.32% from 982 stores to 969.", None),
 ])
 def test_number_match(answer, expected, score):
     assert number_match(answer, expected) == score
@@ -51,4 +57,4 @@ def test_a_failed_request_scores_zero():
     """A failed request is scored as no sources and an empty answer: 0.0, so it counts against the agent."""
     assert [doc_hit([], "3M_2018_10K"), page_hit([], "3M_2018_10K", [60]), mrr([], "3M_2018_10K", [60]),
             evidence_recall([], "3M_2018_10K", [60]), number_match("", "$1577.00"), answered("")] == [0.0] * 6
-    assert number_match("", "Yes. The company is capital intensive.") is None  # a text answer stays unscored
+    assert number_match("", "Yes. The company is capital intensive.") is None  # a prose answer stays unscored
