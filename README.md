@@ -2,7 +2,7 @@
 
 From 368 SEC filings to deployed, scored RAG agents on Databricks, in four stages, tracked in MLflow, on a small budget.
 
-## Results
+## Scoring and proving
 
 **The best agent finds the evidence page for 93% of the 150 questions, and gives the right figure for 81% of the
 questions whose answer is a number (42 of 52), in about 7 seconds an answer.**
@@ -106,7 +106,7 @@ Every agent gets the same FinanceBench questions. No LLM judge: the scores are p
 | 1. Ingestion | `ingest_financebench` | Run in prod: 368 filings, 53,901 pages, 366 parsed |
 | 2. Indexing | `ingest_financebench` (chunk, embed), `retrieval` (vector index) | Run: 234,745 children embedded and indexed (40,107 of them rows of the financial statements) |
 | 3. Retrieval and generation | `retrieval` | 6 agents, deployed together for each run (`d_rerank_both` retired) |
-| 4. Evaluation | `retrieval` | Run in dev 2026-12-01: 150 questions × 6 agents, 0 errors, results above |
+| 4. Evaluation | `retrieval` | Run in dev 2026-12-01: 150 questions × 6 agents, 0 errors, see [Scoring and proving](#scoring-and-proving) |
 
 ![The job retrieval in Databricks: questions, vector_index, deploy_agents, score_agents, teardown, all succeeded](doc/databricks_ui/retrieval_job_run.png)
 <sub>The last run of `retrieval` in dev, 2026-11-29: 1 h 47 min, every task succeeded.</sub>
