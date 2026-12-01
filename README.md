@@ -49,6 +49,20 @@ Details per agent: [doc/retrieval/agents.md](doc/retrieval/agents.md).
 
 ![The project in numbers](doc/images/results_pipeline.png)
 
+## Tech stack
+
+| | Used for |
+| --- | --- |
+| **Databricks** (serverless jobs, Unity Catalog, Delta Lake) | The whole pipeline: bronze, silver and gold tables, streams on Delta's change data feed, governed in Unity Catalog |
+| **Databricks AI functions** (`ai_parse_document`, `ai_query`) | Parsing the PDFs into elements, and embedding every chunk with `databricks-gte-large-en`, in SQL and Spark |
+| **Mosaic AI Vector Search** | The index of the chunks: vector and keyword (hybrid) search, and the Databricks Reranker |
+| **LangChain** | The agents: parent-child retrieval (`MultiVectorRetriever`), the text splitter, query rewriting, the tool loop |
+| **Llama 3.3 70B** on Databricks Model Serving | The LLM that rewrites questions and writes the answers |
+| **MLflow 3** | Agents logged from code, traces of every question, evaluation runs with the scores, the experiment comparing the agents |
+| **Databricks Agents** (`databricks.agents`) | Deploying each agent as a Model Serving endpoint with a Review App |
+| **Databricks Asset Bundles + GitHub Actions** (CI/CD) | Tests on every push; a branch deploys to `dev`, a merge to `master` deploys to `prod` |
+| **Python**: PySpark pandas UDFs, BeautifulSoup, pytest, Chonkie, matplotlib, Mermaid | Chunking and table parsing on the executors, unit tests, the chunk visualizer, the charts and diagrams |
+
 ## How it works
 
 <sub>Rounded ends = start or end · rectangle = a step · diamond = a decision · cylinder = stored data · parallelogram = input or output</sub>
