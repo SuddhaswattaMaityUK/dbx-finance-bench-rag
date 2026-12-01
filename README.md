@@ -60,6 +60,7 @@ Details per agent: [doc/retrieval/agents.md](doc/retrieval/agents.md).
 | **Llama 3.3 70B** on Databricks Model Serving | The LLM that rewrites questions and writes the answers |
 | **MLflow 3** | Agents logged from code, traces of every question, evaluation runs with the scores, the experiment comparing the agents |
 | **Databricks Agents** (`databricks.agents`) | Deploying each agent as a Model Serving endpoint with a Review App |
+| **MLOps** (MLflow + Unity Catalog + Databricks Agents) | Every `retrieval` run is one loop: log each agent with MLflow → register a new version in Unity Catalog → deploy it as an endpoint → score it with `mlflow.genai.evaluate` → compare in the experiment → tear the endpoints down. Not yet: monitoring a live endpoint, or promoting the best version automatically |
 | **Databricks Asset Bundles + GitHub Actions** (CI/CD) | Tests on every push; a branch deploys to `dev`, a merge to `master` deploys to `prod` |
 | **Python**: PySpark pandas UDFs, BeautifulSoup, pytest, Chonkie, matplotlib, Mermaid | Chunking and table parsing on the executors, unit tests, the chunk visualizer, the charts and diagrams |
 
