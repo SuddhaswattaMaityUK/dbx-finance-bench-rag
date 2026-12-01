@@ -45,7 +45,7 @@ Children are searched, their **parents** are read (LangChain's `MultiVectorRetri
 | `f_multi_query` | an LLM writes 3 search queries; each is searched and reranked, the lists fused (reciprocal rank fusion) | the reranker × 3 + 1 short LLM call |
 | `g_calculator` | as `f`; then the LLM works out every sum with a `calculate` tool (arithmetic only), up to 5 rounds | as `f` + 1 LLM call per round |
 
-**Results** (run of 2026-12-01, from the MLflow experiment's `score_*_filtered` runs; 0 errors):
+**Scoring and proving** (run of 2026-12-01, from the MLflow experiment's `score_*_filtered` runs; 0 errors):
 
 | Agent | What it does | page_hit | evidence_recall | mrr | right number (52) | answered | median s |
 | --- | --- | --- | --- | --- | --- | --- | --- |
