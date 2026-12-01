@@ -45,32 +45,51 @@ Children are searched, their **parents** are read (LangChain's `MultiVectorRetri
 | `f_multi_query` | an LLM writes 3 search queries; each is searched and reranked, the lists fused (reciprocal rank fusion) | the reranker × 3 + 1 short LLM call |
 | `g_calculator` | as `f`; then the LLM works out every sum with a `calculate` tool (arithmetic only), up to 5 rounds | as `f` + 1 LLM call per round |
 
-**Results** (one run, 2026-11-30, from the MLflow experiment's `score_*_filtered` runs; 0 errors):
+**Results** (run of 2026-12-01, from the MLflow experiment's `score_*_filtered` runs; 0 errors):
 
-| Agent | page_hit | evidence_recall | mrr | right number (52) | answered | median s |
-| --- | --- | --- | --- | --- | --- | --- |
-| `a_ann` | 0.573 | 0.533 | 0.354 | 0.481 | 0.773 | 3.9 |
-| `b_hybrid` | 0.560 | 0.523 | 0.335 | 0.519 | 0.773 | 3.9 |
-| `c_rerank_children` | 0.760 | 0.717 | 0.450 | 0.615 | 0.853 | 4.5 |
-| `e_hyde` | 0.767 | 0.740 | 0.449 | **0.750** | 0.893 | 7.8 |
-| `f_multi_query` | **0.847** | **0.804** | **0.469** | 0.654 | 0.893 | 5.8 |
-| `g_calculator` | 0.833 | 0.791 | 0.451 | 0.692 | **0.933** | 7.4 |
+| Agent | What it does | page_hit | evidence_recall | mrr | right number (52) | answered | median s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `a_ann` | Plain vector search | 0.767 | 0.686 | 0.478 | 0.481 | 0.820 | 4.2 |
+| `b_hybrid` | + keyword search | 0.773 | 0.703 | 0.508 | 0.577 | 0.840 | 3.6 |
+| `c_rerank_children` | + the Databricks Reranker | 0.867 | 0.810 | 0.619 | 0.635 | 0.860 | 5.2 |
+| `e_hyde` | `c`, searching a passage an LLM writes | 0.907 | 0.870 | **0.640** | 0.731 | 0.920 | 11.2 |
+| `f_multi_query` | `c`, with 3 searches an LLM writes, merged | 0.927 | **0.906** | 0.580 | **0.808** | **0.980** | 7.0 |
+| `g_calculator` | `f` + a calculator tool | **0.933** | 0.902 | 0.601 | 0.731 | 0.947 | 8.4 |
 
-The gain is on the vague questions: "domain-relevant" ones ("Is 3M capital intensive?") found the evidence page for
-60% with `c`, 68% with `e`, 84% with `f`. Multi-query also finds more of the evidence spread over several pages.
-HyDE keeps the question for the keywords and the Reranker, so an invented number in its passage cannot steer them.
+**What the statements' row children changed** (the run before them, 2026-11-30 22:00, against this one): gold now
+also has one child per row of each balance sheet, cash flow statement and income statement
+([src/gold/chunk.ipynb](../../src/gold/chunk.ipynb)).
 
-`e`, `f` and `g` search with text an LLM writes, so their scores move from run to run: in the run before, `f` found
-the evidence page for 0.887 and gave the right number for 0.712, `e` for 0.820 and 0.712. One right number is about
-2 points, so `e`'s lead on right numbers here is 5 questions and not settled; `f`'s lead on finding the evidence held
-in both runs.
+| Agent | What it does | page_hit | evidence_recall | right number (52) | answered |
+| --- | --- | --- | --- | --- | --- |
+| `a_ann` | Plain vector search | 0.573 → 0.767 | 0.533 → 0.686 | 0.481 → 0.481 | 0.773 → 0.820 |
+| `b_hybrid` | + keyword search | 0.560 → 0.773 | 0.523 → 0.703 | 0.519 → 0.577 | 0.773 → 0.840 |
+| `c_rerank_children` | + the Databricks Reranker | 0.760 → 0.867 | 0.717 → 0.810 | 0.615 → 0.635 | 0.853 → 0.860 |
+| `e_hyde` | `c`, searching a passage an LLM writes | 0.767 → 0.907 | 0.740 → 0.870 | 0.750 → 0.731 | 0.893 → 0.920 |
+| `f_multi_query` | `c`, with 3 searches an LLM writes | 0.847 → 0.927 | 0.804 → 0.906 | **0.654 → 0.808** | 0.893 → 0.980 |
+| `g_calculator` | `f` + a calculator tool | 0.833 → 0.933 | 0.791 → 0.902 | 0.692 → 0.731 | 0.933 → 0.947 |
 
-**The calculator did not help.** `g` uses `f`'s retrieval, then does its sums with a tool. It got 36 of the 52 number
-questions right against `f`'s 34, but on the 36 where both found the evidence page, 26 against 27. The answers they
-differ on are not arithmetic slips: in 4 of the 5, one of them took a different figure from the filing (for example $787.2 million for
-the year-end net receivables of $1,615.9 million), or, once, `f` said it could not find a figure that `g` found. The
-remaining errors are in reading the right line of a table, so the next lever is chunking and table reading, not
-arithmetic.
+Every agent finds the evidence more often, but only the multi-query agents turn it into many more right numbers. A
+metric question such as Amazon's days payable outstanding needs the balance sheet (accounts payable, inventory) and
+the income statement (cost of sales). One search, made from the whole question, lands on one of them; `f`'s three
+searches find a row in each. On that question `f` now reads both statements and answers 93.84 days (expected 93.86),
+where before it said the sources did not hold the figures.
+
+The gain is largest on the vague questions too: "domain-relevant" ones ("Is 3M capital intensive?") found the evidence
+page for 76% with `c`, 84% with `e`, 92% with `f`. HyDE keeps the question for the keywords and the Reranker, so an
+invented number in its passage cannot steer them.
+
+`e`, `f` and `g` search with text an LLM writes, so their scores move a few points from run to run; one right number
+is about 2 points.
+
+**The calculator did not help.** `g` uses `f`'s retrieval, then does its sums with a tool. In the run before the row
+children it got 36 of 52 right numbers against `f`'s 34, but on the questions where both found the evidence page, 26
+against 27; in this run, 38 against 42. The answers they differ on are not arithmetic slips: one of them takes a
+different figure from the filing (for example $787.2 million for the year-end net receivables of $1,615.9 million).
+
+**MRR is lower than page_hit** because the evidence is often second or third: an MD&A section that discusses the
+same figure ranks above the statement. The LLM reads all the parents found (6 to 8), and `f` gives the right number
+about as often with the evidence 1st as 4th, so the order matters little here; it would if fewer parents were read.
 
 **Why `d` was retired.** Its LLM list reranker puts every parent, each a whole section, in one prompt: about 188 s per
 answer against 34 s for `c`. Its endpoint, sent several questions at once, refused 68 of 150 (429, "too many

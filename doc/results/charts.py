@@ -24,9 +24,14 @@ OUT = Path(__file__).resolve().parents[1] / "images"
 AGENTS = ["a_ann", "b_hybrid", "c_rerank_children", "d_rerank_both", "e_hyde", "f_multi_query", "g_calculator"]
 COLORS = dict(zip(AGENTS, ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"]))  # fixed slots
 TEXT, TEXT_2, GRID = "#191919", "#666666", "#e5e5e5"
-# Label offsets in points, set by hand for the 2026-11-30 run so close neighbours do not collide
-LABEL_OFFSETS = {"a_ann": (-12, -6), "b_hybrid": (-12, 6), "c_rerank_children": (-12, 8), "f_multi_query": (10, -12),
-                 "g_calculator": (10, -12), "e_hyde": (10, 6)}
+NAMES = {  # what each agent does, for readers who do not know the code names
+    "a_ann": "a: vector search", "b_hybrid": "b: + keywords", "c_rerank_children": "c: + reranker",
+    "d_rerank_both": "d: + LLM reranker", "e_hyde": "e: c + HyDE passage",
+    "f_multi_query": "f: c + 3 rewritten searches", "g_calculator": "g: f + calculator",
+}
+# Label offsets in points, set by hand for the 2026-12-01 run so close neighbours do not collide
+LABEL_OFFSETS = {"a_ann": (10, -10), "b_hybrid": (-12, 0), "c_rerank_children": (10, -12), "f_multi_query": (-12, 8),
+                 "g_calculator": (10, -14), "e_hyde": (10, 10)}
 SCORES = [("page_hit_mean", "Evidence page found"), ("mrr_mean", "Rank of the evidence (MRR)"),
           ("evidence_recall_mean", "Evidence pages found"), ("number_match_mean", "Right number in the answer")]
 
@@ -82,7 +87,7 @@ def latest_scores() -> dict[str, dict]:
 def label(agent: str, scores: dict) -> str:
     """The agent's name, and its failed requests if any: their scores are 0.0."""
     errors, questions = int(scores[agent]["errors"]), int(scores[agent]["questions"])
-    return f"{agent}\n({errors} of {questions} failed)" if errors else agent
+    return f"{NAMES[agent]}\n({errors} of {questions} failed)" if errors else NAMES[agent]
 
 
 def scores_chart(scores: dict):
@@ -117,7 +122,7 @@ def cost_chart(scores: dict):
     for a in agents:
         x, y = seconds[a], scores[a]["number_match_mean"]
         ax.scatter(x, y, s=140, color=COLORS[a], edgecolor="white", linewidth=2, zorder=3)
-        ax.annotate(a, (x, y), xytext=LABEL_OFFSETS.get(a, (10, 6)), textcoords="offset points", fontsize=11,
+        ax.annotate(NAMES[a], (x, y), xytext=LABEL_OFFSETS.get(a, (10, 6)), textcoords="offset points", fontsize=11,
                     color=TEXT, va="center", ha="right" if LABEL_OFFSETS.get(a, (10, 6))[0] < 0 else "left")
     ax.set_xlabel("Median seconds per answer, measured under parallel load (lower is cheaper)")
     ax.set_ylabel("Right number in the answer")
