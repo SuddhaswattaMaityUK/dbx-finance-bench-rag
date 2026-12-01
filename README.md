@@ -63,7 +63,9 @@ Bronze and silver. Safe to rerun: pages lost to the parser's rate limit are pars
 
 ## 2. Indexing
 
-Gold and the vector index. Each child is embedded once; the index reuses the vectors.
+Gold and the vector index. A section is a parent, what the LLM reads; its children are what is searched: pieces of
+its text, its tables, and, for the financial statements, one child per row, so a search can land on a single line
+item such as accounts payable. Each child is embedded once; the index reuses the vectors.
 
 ![Indexing: from parsed elements to the vector index](doc/images/indexing.png)
 
