@@ -6,6 +6,9 @@ The details behind the pictures in the [README](../README.md): the schemas, each
 
 ![Indexing](images/indexing.png)
 
+![The job ingest_financebench in Databricks, every task succeeded](databricks_ui/ingestion_graph_pipeline.png)
+<sub>A run of `ingest_financebench` in prod, 2026-11-28: 10 min 18 s, only the new parts parsed.</sub>
+
 ## Environments: dev and prod share the schemas
 
 Dev and prod use the **same** schemas, so there is one set of tables instead of a copy per target. Dev downloads only 28 short PDFs, so a dev run is cheap.
@@ -17,6 +20,8 @@ Dev and prod use the **same** schemas, so there is one set of tables instead of 
 | Gold schema | `workspace.finance_bench_gold` | `workspace.finance_bench_gold` |
 | ML schema | `workspace.finance_bench_ml` | `workspace.finance_bench_ml` |
 | PDFs | 28 earnings releases (`pdf_match`, `pdf_limit`) | all 368 |
+
+![The four schemas in Unity Catalog, with their tables and volumes](databricks_ui/all_schemas.png)
 
 The schemas are constants in the notebooks, and the dev sample is the bundle variables `pdf_match` and `pdf_limit` in [databricks.yml](../databricks.yml). Job names and notebooks are still separate per target (dev jobs are prefixed with `[dev <user>]`).
 

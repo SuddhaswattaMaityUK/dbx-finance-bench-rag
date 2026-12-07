@@ -10,6 +10,10 @@ Stages 3 and 4, after indexing. Job `retrieval`, schema `finance_bench_ml`.
 <sub>The run in dev on 2026-11-29: the vector index took 39 min, scoring 58 min (150 questions × 4 agents, before `d`
 was retired).</sub>
 
+![The job retrieval in Databricks: questions, vector_index, deploy_agents, score_agents, teardown, all succeeded](../databricks_ui/retrieval_pipeline.png)
+<sub>The run in dev with six agents: the vector index took 34 min, deploying 10 min, scoring 1 h 9 min (150 questions ×
+6 agents), teardown 1 min.</sub>
+
 What the job leaves in `finance_bench_ml`:
 
 | Asset | What |
@@ -132,6 +136,14 @@ Experiment `/Shared/financebench_agents`:
 | runs `score_<name>` | one scoring run: the scores' means as metrics |
 | Traces | one per question: what was retrieved, what the LLM saw and said, or the error |
 
+![The MLflow experiment's runs: score_<name> runs with their dataset, agent_<name> runs with their registered model](../databricks_ui/training_runs.png)
+<sub>The experiment's runs: each `retrieval` run adds an `agent_<name>` run per agent, linked to its model version in
+Unity Catalog, and a `score_<name>` run per agent, on the dataset of questions.</sub>
+
+![An MLflow trace of f_multi_query: the question, the answer and its sources](../databricks_ui/multi_query_retrieval.png)
+<sub>One trace of `f_multi_query`: Kraft Heinz's FY2019 inventory turnover, COGS from the income statement and the
+inventories from the balance sheet, 6.25, in 6.7 s.</sub>
+
 ## Evaluation
 
 ![How the agents are scored](../images/scoring.png)
@@ -172,6 +184,10 @@ The evidence page was found and ranked first, but the answer gives other store c
 ![The evaluation runs in MLflow, one per agent](../databricks_ui/evaluation_runs.png)
 <sub>The scoring runs in the MLflow experiment, 2026-11-29. `d`'s metrics there leave out its 68 failed questions: the
 scoring that counts them as 0.0 came after.</sub>
+
+![MLflow evaluation runs across all runs: the five scores' means per run](../databricks_ui/scoring.png)
+<sub>All scoring runs, earliest to latest. The top six rows are the run of 2026-12-01 with the statements' row
+children; the six below them, the run before.</sub>
 
 <details>
 <summary>SQL: the agents side by side, latest run</summary>
