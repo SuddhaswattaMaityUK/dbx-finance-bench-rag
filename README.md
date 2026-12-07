@@ -76,6 +76,14 @@ Bronze and silver. Safe to rerun: pages lost to the parser's rate limit are pars
 
 ![Ingestion: from PDFs to parsed elements](doc/images/ingestion.png)
 
+![The job ingest_financebench in Databricks: download, bronze_pdfs, bronze_split, silver_parse, gold_chunk, gold_embed, all succeeded](doc/databricks_ui/ingestion_graph_pipeline.png)
+<sub>In Databricks: a run of `ingest_financebench` in prod, 2026-11-28, 10 min 18 s. A rerun takes only the new parts,
+so `silver_parse` took 5 min.</sub>
+
+![The four schemas in Unity Catalog: bronze, silver, gold and ml](doc/databricks_ui/all_schemas.png)
+<sub>In Databricks: the four schemas in the catalog `workspace`, each with its tables and volumes; `finance_bench_ml` holds
+the questions, the scores and the agents' 6 models.</sub>
+
 ## 2. Indexing
 
 Gold and the vector index. A section is a parent, what the LLM reads; its children are what is searched: pieces of
@@ -99,6 +107,11 @@ One agent per retrieval method, each adding one step to the one before, deployed
 <sub>In Databricks: one question's MLflow trace. Each step of the LangChain pipeline is a span: `MultiVectorRetriever`
 1.3 s, the LLM 3.8 s, 5.2 s in all.</sub>
 
+![An MLflow trace of f_multi_query answering Kraft Heinz's FY2019 inventory turnover ratio](doc/databricks_ui/multi_query_retrieval.png)
+<sub>In Databricks: `f_multi_query` answering a metric question that needs two statements. It finds COGS in the income
+statement and both years' inventories in the balance sheet, and gives 6.25 in 6.7 s; its sources say which parent
+and page each figure came from.</sub>
+
 ## 4. Evaluation
 
 Every agent gets the same FinanceBench questions. No LLM judge: the scores are plain Python.
@@ -107,6 +120,10 @@ Every agent gets the same FinanceBench questions. No LLM judge: the scores are p
 
 ![MLflow evaluation runs: one per agent, with its scores](doc/databricks_ui/evaluation_runs.png)
 <sub>In Databricks: the scoring runs in the MLflow experiment `financebench_agents`, one per agent.</sub>
+
+![MLflow evaluation runs across all runs: the five scores' means per run, and the table of runs](doc/databricks_ui/scoring.png)
+<sub>In Databricks: every scoring run so far, earliest to latest. The top six rows are the run of 2026-12-01 in
+[Scoring and proving](#scoring-and-proving); the six below them, the run before the statements' row children.</sub>
 
 ## Budget
 
